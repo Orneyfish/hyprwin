@@ -8,6 +8,6 @@ pub mod raster;
 pub mod theme;
 
 pub use layout::{SceneMode, build_scene, validate_layout_bounds};
-pub use paint::{IconKind, PaintCommand, PaintList, PanelRegion, TextAlign, UiRect};
-pub use raster::{RasterError, rasterize_paint_list, render_to_png_file};
+pub use paint::{FontRole, IconKind, PaintCommand, PaintList, PanelRegion, TextAlign, UiRect};
+pub use raster::{FontSet, RasterError, rasterize_paint_list, render_to_png_file};
 pub use theme::{CaelestiaScheme, SchemeError};

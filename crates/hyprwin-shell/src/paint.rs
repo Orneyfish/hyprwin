@@ -27,6 +27,14 @@ impl UiRect {
     }
 }
 
+/// Font pairing role separating proportional UI typography from monospace code/telemetry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontRole {
+    UiRegular,
+    UiBold,
+    Mono,
+}
+
 /// Vector icons drawn natively without relying on icon-font glyph availability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
@@ -67,7 +75,7 @@ pub enum TextAlign {
 /// Display-list primitives shared across Windows D2D/DComp and the headless rasterizer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaintCommand {
-    /// Warm Caelestia atmospheric wallpaper + radial accent glow.
+    /// Atmospheric multi-hue wallpaper gradient + aurora/horizon radial blooms.
     WallpaperBackdrop { width: u32, height: u32 },
     /// Soft multi-step elevation shadow behind floating drawers and panels.
     DropShadow {
@@ -83,6 +91,21 @@ pub enum PaintCommand {
         squircle: bool,
         fill: Option<Rgba>,
         stroke: Option<(Rgba, f32)>,
+    },
+    /// Linear-gradient rounded fill for album art, `PiP` preview, and slider bars.
+    GradientRect {
+        rect: UiRect,
+        radius: f32,
+        squircle: bool,
+        start: Rgba,
+        end: Rgba,
+        horizontal: bool,
+    },
+    /// Crisp 1px top specular glass rim ("light catching the translucent material").
+    SpecularRim {
+        rect: UiRect,
+        radius: f32,
+        color: Rgba,
     },
     /// Solid or stroked circle.
     Circle {
@@ -101,13 +124,13 @@ pub enum PaintCommand {
         color: Rgba,
         width: f32,
     },
-    /// Styled text run.
+    /// Styled text run with explicit [`FontRole`].
     Text {
         x: f32,
         y: f32,
         max_width: f32,
         size: f32,
-        bold: bool,
+        font: FontRole,
         align: TextAlign,
         color: Rgba,
         text: String,
@@ -132,6 +155,11 @@ pub struct PanelRegion {
 pub struct PaintList {
     pub width: u32,
     pub height: u32,
+    pub backdrop_top: Rgba,
+    pub backdrop_mid: Rgba,
+    pub backdrop_bottom: Rgba,
+    pub glow_cool: Rgba,
+    pub glow_warm: Rgba,
     pub commands: Vec<PaintCommand>,
     pub panels: Vec<PanelRegion>,
 }
@@ -142,7 +170,12 @@ impl PaintList {
         Self {
             width,
             height,
-            commands: Vec::with_capacity(256),
+            backdrop_top: Rgba::new(0x0b, 0x0e, 0x1a, 0xFF),
+            backdrop_mid: Rgba::new(0x12, 0x1c, 0x33, 0xFF),
+            backdrop_bottom: Rgba::new(0x0d, 0x10, 0x18, 0xFF),
+            glow_cool: Rgba::new(0x38, 0xbd, 0xf8, 0x44),
+            glow_warm: Rgba::new(0xfb, 0x71, 0x85, 0x2C),
+            commands: Vec::with_capacity(320),
             panels: Vec::with_capacity(8),
         }
     }

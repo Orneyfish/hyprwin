@@ -12,7 +12,15 @@ use tiny_skia::{
     Point, RadialGradient, SpreadMode, Stroke, Transform,
 };
 
-use crate::paint::{IconKind, PaintCommand, PaintList, TextAlign, UiRect};
+use crate::paint::{FontRole, IconKind, PaintCommand, PaintList, TextAlign, UiRect};
+
+/// Optional TTF font slices for UI regular, UI bold, and monospace code/numbers.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FontSet<'a> {
+    pub ui_regular: Option<&'a [u8]>,
+    pub ui_bold: Option<&'a [u8]>,
+    pub mono: Option<&'a [u8]>,
+}
 
 /// Errors produced when rasterizing or saving a shell preview PNG.
 #[derive(Debug)]
@@ -42,28 +50,63 @@ impl From<std::io::Error> for RasterError {
     }
 }
 
-/// Rasterizes `list` into an RGBA [`Pixmap`] using optional `font_bytes`.
+struct LoadedFonts<'a> {
+    ui_regular: Option<FontRef<'a>>,
+    ui_bold: Option<FontRef<'a>>,
+    mono: Option<FontRef<'a>>,
+}
+
+impl<'a> LoadedFonts<'a> {
+    fn from_set(set: FontSet<'a>) -> Result<Self, RasterError> {
+        let parse = |opt: Option<&'a [u8]>| -> Result<Option<FontRef<'a>>, RasterError> {
+            match opt {
+                Some(b) => Ok(Some(
+                    FontRef::try_from_slice(b).map_err(|e| RasterError::FontLoad(e.to_string()))?,
+                )),
+                None => Ok(None),
+            }
+        };
+        Ok(Self {
+            ui_regular: parse(set.ui_regular)?,
+            ui_bold: parse(set.ui_bold)?,
+            mono: parse(set.mono)?,
+        })
+    }
+
+    fn resolve(&self, role: FontRole) -> Option<&FontRef<'a>> {
+        match role {
+            FontRole::UiRegular => self
+                .ui_regular
+                .as_ref()
+                .or(self.mono.as_ref())
+                .or(self.ui_bold.as_ref()),
+            FontRole::UiBold => self
+                .ui_bold
+                .as_ref()
+                .or(self.ui_regular.as_ref())
+                .or(self.mono.as_ref()),
+            FontRole::Mono => self
+                .mono
+                .as_ref()
+                .or(self.ui_regular.as_ref())
+                .or(self.ui_bold.as_ref()),
+        }
+    }
+}
+
+/// Rasterizes `list` into an RGBA [`Pixmap`] using `fonts`.
 ///
 /// # Errors
 /// Returns [`RasterError`] if dimensions are invalid or font bytes cannot be parsed.
-pub fn rasterize_paint_list(
-    list: &PaintList,
-    font_bytes: Option<&[u8]>,
-) -> Result<Pixmap, RasterError> {
+pub fn rasterize_paint_list(list: &PaintList, fonts: FontSet<'_>) -> Result<Pixmap, RasterError> {
     let mut pixmap = Pixmap::new(list.width, list.height)
         .ok_or(RasterError::InvalidDimensions(list.width, list.height))?;
-
-    let font = match font_bytes {
-        Some(bytes) => {
-            Some(FontRef::try_from_slice(bytes).map_err(|e| RasterError::FontLoad(e.to_string()))?)
-        }
-        None => None,
-    };
+    let loaded = LoadedFonts::from_set(fonts)?;
 
     for cmd in &list.commands {
         match cmd {
             PaintCommand::WallpaperBackdrop { width, height } => {
-                draw_wallpaper(&mut pixmap, *width, *height);
+                draw_wallpaper(&mut pixmap, list, *width, *height);
             }
             PaintCommand::DropShadow {
                 rect,
@@ -78,6 +121,38 @@ pub fn rasterize_paint_list(
                 fill,
                 stroke,
             } => draw_rounded_rect(&mut pixmap, *rect, *radius, *squircle, *fill, *stroke),
+            PaintCommand::GradientRect {
+                rect,
+                radius,
+                squircle,
+                start,
+                end,
+                horizontal,
+            } => draw_gradient_rect(
+                &mut pixmap,
+                *rect,
+                *radius,
+                *squircle,
+                *start,
+                *end,
+                *horizontal,
+            ),
+            PaintCommand::SpecularRim {
+                rect,
+                radius,
+                color,
+            } => {
+                let inset = *radius * 0.55;
+                draw_line(
+                    &mut pixmap,
+                    rect.x + inset,
+                    rect.y + 1.0,
+                    rect.x + rect.w - inset,
+                    rect.y + 1.0,
+                    *color,
+                    1.0,
+                );
+            }
             PaintCommand::Circle {
                 cx,
                 cy,
@@ -98,19 +173,19 @@ pub fn rasterize_paint_list(
                 y,
                 max_width,
                 size,
-                bold,
+                font,
                 align,
                 color,
                 text,
             } => draw_text(
                 &mut pixmap,
-                font.as_ref(),
+                loaded.resolve(*font),
                 &TextRun {
                     x: *x,
                     y: *y,
                     max_width: *max_width,
                     size: *size,
-                    bold: *bold,
+                    bold: *font == FontRole::UiBold,
                     align: *align,
                     color: *color,
                     text,
@@ -131,7 +206,7 @@ pub fn rasterize_paint_list(
 /// Returns [`RasterError`] on invalid dimensions, font parse failure, or PNG write failure.
 pub fn render_to_png_file(
     list: &PaintList,
-    font_bytes: Option<&[u8]>,
+    fonts: FontSet<'_>,
     out_path: &FsPath,
 ) -> Result<(), RasterError> {
     if let Some(parent) = out_path.parent()
@@ -139,7 +214,7 @@ pub fn render_to_png_file(
     {
         std::fs::create_dir_all(parent)?;
     }
-    let pixmap = rasterize_paint_list(list, font_bytes)?;
+    let pixmap = rasterize_paint_list(list, fonts)?;
     pixmap
         .save_png(out_path)
         .map_err(|e| RasterError::PngEncode(e.to_string()))
@@ -149,7 +224,7 @@ fn to_skia_color(c: Rgba) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
-fn draw_wallpaper(pixmap: &mut Pixmap, width: u32, height: u32) {
+fn draw_wallpaper(pixmap: &mut Pixmap, list: &PaintList, width: u32, height: u32) {
     let wf = width as f32;
     let hf = height as f32;
 
@@ -157,10 +232,9 @@ fn draw_wallpaper(pixmap: &mut Pixmap, width: u32, height: u32) {
         Point::from_xy(0.0, 0.0),
         Point::from_xy(wf, hf),
         vec![
-            GradientStop::new(0.0, Color::from_rgba8(0x28, 0x16, 0x0e, 0xFF)),
-            GradientStop::new(0.45, Color::from_rgba8(0x4f, 0x26, 0x14, 0xFF)),
-            GradientStop::new(0.80, Color::from_rgba8(0x2a, 0x17, 0x10, 0xFF)),
-            GradientStop::new(1.0, Color::from_rgba8(0x13, 0x0d, 0x09, 0xFF)),
+            GradientStop::new(0.0, to_skia_color(list.backdrop_top)),
+            GradientStop::new(0.5, to_skia_color(list.backdrop_mid)),
+            GradientStop::new(1.0, to_skia_color(list.backdrop_bottom)),
         ],
         SpreadMode::Pad,
         Transform::identity(),
@@ -174,21 +248,50 @@ fn draw_wallpaper(pixmap: &mut Pixmap, width: u32, height: u32) {
         }
     }
 
-    // Warm sunset/amber atmospheric bloom inspired by the active Red Dead wallpaper palette
-    if let Some(glow) = RadialGradient::new(
-        Point::from_xy(wf * 0.62, hf * 0.36),
-        Point::from_xy(wf * 0.62, hf * 0.36),
-        wf * 0.42,
+    // Cool aurora bloom upper-right
+    if let Some(cool) = RadialGradient::new(
+        Point::from_xy(wf * 0.72, hf * 0.28),
+        Point::from_xy(wf * 0.72, hf * 0.28),
+        wf * 0.45,
         vec![
-            GradientStop::new(0.0, Color::from_rgba8(0xf2, 0x9b, 0x50, 0x66)),
-            GradientStop::new(0.5, Color::from_rgba8(0xb5, 0x4b, 0x24, 0x30)),
-            GradientStop::new(1.0, Color::from_rgba8(0x13, 0x0d, 0x09, 0x00)),
+            GradientStop::new(0.0, to_skia_color(list.glow_cool)),
+            GradientStop::new(
+                0.55,
+                Color::from_rgba8(
+                    list.glow_cool.r,
+                    list.glow_cool.g,
+                    list.glow_cool.b,
+                    list.glow_cool.a / 3,
+                ),
+            ),
+            GradientStop::new(1.0, Color::from_rgba8(0, 0, 0, 0)),
         ],
         SpreadMode::Pad,
         Transform::identity(),
     ) {
         let paint = Paint {
-            shader: glow,
+            shader: cool,
+            ..Paint::default()
+        };
+        if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
+            pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+        }
+    }
+
+    // Subtle warm horizon bloom lower-left
+    if let Some(warm) = RadialGradient::new(
+        Point::from_xy(wf * 0.28, hf * 0.78),
+        Point::from_xy(wf * 0.28, hf * 0.78),
+        wf * 0.38,
+        vec![
+            GradientStop::new(0.0, to_skia_color(list.glow_warm)),
+            GradientStop::new(1.0, Color::from_rgba8(0, 0, 0, 0)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let paint = Paint {
+            shader: warm,
             ..Paint::default()
         };
         if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
@@ -205,7 +308,7 @@ fn draw_shadow(pixmap: &mut Pixmap, rect: UiRect, radius: f32, spread: f32, alph
         let step_alpha = u8::try_from((u32::from(alpha) / (STEPS + 1)).max(4)).unwrap_or(16);
         let r = UiRect::new(
             rect.x - expand * 0.5,
-            rect.y - expand * 0.35 + 3.0,
+            rect.y - expand * 0.35 + 4.0,
             rect.w + expand,
             rect.h + expand,
         );
@@ -259,6 +362,54 @@ fn draw_rounded_rect(
     }
 }
 
+fn draw_gradient_rect(
+    pixmap: &mut Pixmap,
+    rect: UiRect,
+    radius: f32,
+    squircle: bool,
+    start: Rgba,
+    end: Rgba,
+    horizontal: bool,
+) {
+    let Some(path) = build_rounded_rect_path(rect, radius, squircle) else {
+        return;
+    };
+    let (p0, p1) = if horizontal {
+        (
+            Point::from_xy(rect.x, rect.y),
+            Point::from_xy(rect.x + rect.w, rect.y),
+        )
+    } else {
+        (
+            Point::from_xy(rect.x, rect.y),
+            Point::from_xy(rect.x, rect.y + rect.h),
+        )
+    };
+    if let Some(grad) = LinearGradient::new(
+        p0,
+        p1,
+        vec![
+            GradientStop::new(0.0, to_skia_color(start)),
+            GradientStop::new(1.0, to_skia_color(end)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let paint = Paint {
+            anti_alias: true,
+            shader: grad,
+            ..Paint::default()
+        };
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
 fn build_rounded_rect_path(rect: UiRect, radius: f32, squircle: bool) -> Option<Path> {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return None;
@@ -270,7 +421,6 @@ fn build_rounded_rect_path(rect: UiRect, radius: f32, squircle: bool) -> Option<
         return pb.finish();
     }
 
-    // Power-2.5 squircle uses a fuller shoulder control factor than a pure circular arc (0.55228)
     let k = if squircle { 0.68 } else { 0.552_28 };
     let c = r * k;
     let x0 = rect.x;
@@ -401,7 +551,7 @@ fn draw_text(pixmap: &mut Pixmap, font: Option<&FontRef<'_>>, run: &TextRun<'_>)
         if let Some(outlined) = f.outline_glyph(glyph) {
             let bounds = outlined.px_bounds();
             outlined.draw(|gx, gy, cov| {
-                let boosted = if run.bold { (cov * 1.35).min(1.0) } else { cov };
+                let boosted = if run.bold { (cov * 1.15).min(1.0) } else { cov };
                 let px_x = (offset_x + bounds.min.x + gx as f32).round();
                 let px_y = (run.y + bounds.min.y + gy as f32).round();
                 if px_x < 0.0 || px_y < 0.0 {
@@ -917,10 +1067,10 @@ mod tests {
 
     #[test]
     fn rasterizes_full_overview_scene_to_non_empty_pixmap() -> Result<(), RasterError> {
-        let scheme = CaelestiaScheme::espresso_tonalspot();
+        let scheme = CaelestiaScheme::caelestia_twilight();
         let cfg = ShellConfig::caelestia_defaults();
         let list = build_scene(640, 360, SceneMode::FullOverview, &scheme, &cfg);
-        let pixmap = rasterize_paint_list(&list, None)?;
+        let pixmap = rasterize_paint_list(&list, FontSet::default())?;
         assert_eq!(pixmap.width(), 640);
         assert_eq!(pixmap.height(), 360);
         assert!(pixmap.data().iter().any(|&b| b != 0));

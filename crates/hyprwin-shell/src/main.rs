@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use hyprwin_core::ShellConfig;
 use hyprwin_shell::{
-    CaelestiaScheme, SceneMode, build_scene, render_to_png_file, validate_layout_bounds,
+    CaelestiaScheme, FontSet, SceneMode, build_scene, render_to_png_file, validate_layout_bounds,
 };
 
 #[cfg(target_os = "windows")]
@@ -57,13 +57,13 @@ fn print_usage() {
         "hyprwin-shell {} — Caelestia native shell\n\
          Usage:\n  \
            hyprwin-shell --check-ui\n  \
-           hyprwin-shell --render-preview <out.png> [--scene full|clean] [--width 1920] [--height 1080] [--scheme <path>] [--font <path>]",
+           hyprwin-shell --render-preview <out.png> [--scene full|clean] [--theme twilight|espresso] [--width 1920] [--height 1080] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]",
         env!("CARGO_PKG_VERSION")
     );
 }
 
 fn run_check_ui() -> Result<String, String> {
-    let scheme = CaelestiaScheme::espresso_tonalspot();
+    let scheme = CaelestiaScheme::caelestia_twilight();
     let cfg = ShellConfig::caelestia_defaults();
     let full = build_scene(1920, 1080, SceneMode::FullOverview, &scheme, &cfg);
     validate_layout_bounds(&full)?;
@@ -76,97 +76,128 @@ fn run_check_ui() -> Result<String, String> {
     ))
 }
 
-fn run_render_preview(args: &[String]) -> Result<String, String> {
+struct PreviewOpts {
+    out_path: PathBuf,
+    scene: SceneMode,
+    theme: String,
+    width: u32,
+    height: u32,
+    scheme_path: Option<PathBuf>,
+    font_ui: Option<PathBuf>,
+    font_bold: Option<PathBuf>,
+    font_mono: Option<PathBuf>,
+}
+
+fn parse_preview_opts(args: &[String]) -> Result<PreviewOpts, String> {
     let out_path = PathBuf::from(
         args.first()
             .ok_or_else(|| "missing output PNG path after `--render-preview`".to_string())?,
     );
-    let mut scene = SceneMode::FullOverview;
-    let mut width = 1920_u32;
-    let mut height = 1080_u32;
-    let mut scheme_path: Option<PathBuf> = None;
-    let mut font_path: Option<PathBuf> = None;
+    let mut opts = PreviewOpts {
+        out_path,
+        scene: SceneMode::FullOverview,
+        theme: "twilight".to_string(),
+        width: 1920,
+        height: 1080,
+        scheme_path: None,
+        font_ui: None,
+        font_bold: None,
+        font_mono: None,
+    };
 
     let mut i = 1_usize;
     while i < args.len() {
+        let next = |flag: &str| -> Result<String, String> {
+            args.get(i + 1)
+                .cloned()
+                .ok_or_else(|| format!("missing value after `{flag}`"))
+        };
         match args[i].as_str() {
             "--scene" => {
-                let val = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing value after `--scene`".to_string())?;
-                scene = match val.as_str() {
+                opts.scene = match next("--scene")?.as_str() {
                     "full" => SceneMode::FullOverview,
                     "clean" => SceneMode::CleanDesktop,
                     other => {
                         return Err(format!("unknown scene `{other}` (use `full` or `clean`)"));
                     }
                 };
-                i += 2;
+            }
+            "--theme" => {
+                opts.theme = next("--theme")?;
             }
             "--width" => {
-                let val = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing value after `--width`".to_string())?;
-                width = val
+                let val = next("--width")?;
+                opts.width = val
                     .parse::<u32>()
                     .map_err(|e| format!("invalid width `{val}`: {e}"))?;
-                i += 2;
             }
             "--height" => {
-                let val = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing value after `--height`".to_string())?;
-                height = val
+                let val = next("--height")?;
+                opts.height = val
                     .parse::<u32>()
                     .map_err(|e| format!("invalid height `{val}`: {e}"))?;
-                i += 2;
             }
-            "--scheme" => {
-                let val = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing value after `--scheme`".to_string())?;
-                scheme_path = Some(PathBuf::from(val));
-                i += 2;
-            }
-            "--font" => {
-                let val = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing value after `--font`".to_string())?;
-                font_path = Some(PathBuf::from(val));
-                i += 2;
-            }
+            "--scheme" => opts.scheme_path = Some(PathBuf::from(next("--scheme")?)),
+            "--font" => opts.font_ui = Some(PathBuf::from(next("--font")?)),
+            "--font-bold" => opts.font_bold = Some(PathBuf::from(next("--font-bold")?)),
+            "--font-mono" => opts.font_mono = Some(PathBuf::from(next("--font-mono")?)),
             other => return Err(format!("unknown flag `{other}`")),
         }
+        i += 2;
     }
 
-    let scheme = if let Some(path) = scheme_path {
+    Ok(opts)
+}
+
+fn read_opt_font(path: Option<&PathBuf>) -> Result<Option<Vec<u8>>, String> {
+    match path {
+        Some(p) => std::fs::read(p)
+            .map(Some)
+            .map_err(|e| format!("failed to read font `{}`: {e}", p.display())),
+        None => Ok(None),
+    }
+}
+
+fn run_render_preview(args: &[String]) -> Result<String, String> {
+    let opts = parse_preview_opts(args)?;
+
+    let scheme = if let Some(path) = opts.scheme_path {
         let json = std::fs::read_to_string(&path)
             .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
         CaelestiaScheme::from_scheme_json(&json).map_err(|e| e.to_string())?
     } else {
-        CaelestiaScheme::espresso_tonalspot()
+        match opts.theme.as_str() {
+            "twilight" => CaelestiaScheme::caelestia_twilight(),
+            "espresso" => CaelestiaScheme::espresso_tonalspot(),
+            other => {
+                return Err(format!(
+                    "unknown theme `{other}` (use `twilight` or `espresso`)"
+                ));
+            }
+        }
     };
 
-    let font_bytes = if let Some(path) = font_path {
-        Some(
-            std::fs::read(&path)
-                .map_err(|e| format!("failed to read font `{}`: {e}", path.display()))?,
-        )
-    } else {
-        None
+    let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
+    let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
+    let mono_bytes = read_opt_font(opts.font_mono.as_ref())?;
+    let fonts = FontSet {
+        ui_regular: ui_bytes.as_deref(),
+        ui_bold: bold_bytes.as_deref(),
+        mono: mono_bytes.as_deref(),
     };
 
     let cfg = ShellConfig::caelestia_defaults();
-    let list = build_scene(width, height, scene, &scheme, &cfg);
+    let list = build_scene(opts.width, opts.height, opts.scene, &scheme, &cfg);
     validate_layout_bounds(&list)?;
-    render_to_png_file(&list, font_bytes.as_deref(), &out_path).map_err(|e| e.to_string())?;
+    render_to_png_file(&list, fonts, &opts.out_path).map_err(|e| e.to_string())?;
 
     Ok(format!(
-        "rendered {}x{} {:?} preview to {} ({} commands)",
-        width,
-        height,
-        scene,
-        out_path.display(),
+        "rendered {}x{} {:?} (`{}`) preview to {} ({} commands)",
+        opts.width,
+        opts.height,
+        opts.scene,
+        scheme.name,
+        opts.out_path.display(),
         list.commands.len()
     ))
 }
