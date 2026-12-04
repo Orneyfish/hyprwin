@@ -1,0 +1,55 @@
+name: Windows VM Live Test (windows-2025)
+
+on:
+  push:
+    branches:
+      - main
+      - feat/m3-caelestia-shell
+  workflow_dispatch:
+
+jobs:
+  windows-2025-live-test:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting & Clippy
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run full workspace + live Windows OS tests
+        run: cargo test --workspace -- --nocapture
+
+      - name: Build release Windows binaries
+        run: cargo build --release --workspace
+
+      - name: Run native Windows config, UI & component checks
+        shell: pwsh
+        run: |
+          .\target\release\hyprwin.exe --check-config
+          .\target\release\hyprwin-shell.exe --check-ui
+          .\target\release\hyprwin-shell.exe --test-components
+          .\target\release\hyprwin-shell.exe --render-component-gallery win-vm-artifacts\gallery --font C:\Windows\Fonts\segoeui.ttf --font-bold C:\Windows\Fonts\segoeuib.ttf --font-mono C:\Windows\Fonts\consola.ttf
+
+      - name: Capture live Windows desktop & PrintWindow screenshots
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/win-vm-capture.ps1 -OutDir win-vm-artifacts
+
+      - name: Upload Windows 2025 VM test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-2025-vm-test-artifacts
+          path: win-vm-artifacts
+          retention-days: 7
