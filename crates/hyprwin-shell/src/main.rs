@@ -4,9 +4,10 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use hyprwin_core::ShellConfig;
+use hyprwin_core::{DrawerTarget, QuickToggleId, ShellConfig};
 use hyprwin_shell::{
-    CaelestiaScheme, FontSet, SceneMode, build_scene, render_to_png_file, run_component_test_suite,
+    CaelestiaScheme, ComponentAction, DashboardTab, FontSet, IconKind, SceneMode, ShellModel,
+    build_scene, build_scene_with_model, render_to_png_file, run_component_test_suite,
     validate_layout_bounds,
 };
 
@@ -48,6 +49,13 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("--render-component-gallery") => match run_render_component_gallery(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("component gallery render failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
         None | Some("--help" | "-h") => {
             print_usage();
             ExitCode::SUCCESS
@@ -66,7 +74,8 @@ fn print_usage() {
          Usage:\n  \
            hyprwin-shell --check-ui\n  \
            hyprwin-shell --test-components\n  \
-           hyprwin-shell --render-preview <out.png> [--scene full|clean] [--theme twilight|espresso] [--width 1920] [--height 1080] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]",
+           hyprwin-shell --render-preview <out.png> [--scene full|clean] [--theme twilight|espresso] [--width 1920] [--height 1080] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]\n  \
+           hyprwin-shell --render-component-gallery <out_dir> [--theme twilight|espresso] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -179,24 +188,25 @@ fn read_opt_font(path: Option<&PathBuf>) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-fn run_render_preview(args: &[String]) -> Result<String, String> {
-    let opts = parse_preview_opts(args)?;
-
-    let scheme = if let Some(path) = opts.scheme_path {
-        let json = std::fs::read_to_string(&path)
+fn resolve_scheme(opts: &PreviewOpts) -> Result<CaelestiaScheme, String> {
+    if let Some(path) = &opts.scheme_path {
+        let json = std::fs::read_to_string(path)
             .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-        CaelestiaScheme::from_scheme_json(&json).map_err(|e| e.to_string())?
+        CaelestiaScheme::from_scheme_json(&json).map_err(|e| e.to_string())
     } else {
         match opts.theme.as_str() {
-            "twilight" => CaelestiaScheme::caelestia_twilight(),
-            "espresso" => CaelestiaScheme::espresso_tonalspot(),
-            other => {
-                return Err(format!(
-                    "unknown theme `{other}` (use `twilight` or `espresso`)"
-                ));
-            }
+            "twilight" => Ok(CaelestiaScheme::caelestia_twilight()),
+            "espresso" => Ok(CaelestiaScheme::espresso_tonalspot()),
+            other => Err(format!(
+                "unknown theme `{other}` (use `twilight` or `espresso`)"
+            )),
         }
-    };
+    }
+}
+
+fn run_render_preview(args: &[String]) -> Result<String, String> {
+    let opts = parse_preview_opts(args)?;
+    let scheme = resolve_scheme(&opts)?;
 
     let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
     let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
@@ -221,4 +231,110 @@ fn run_render_preview(args: &[String]) -> Result<String, String> {
         opts.out_path.display(),
         list.commands.len()
     ))
+}
+
+fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
+    let opts = parse_preview_opts(args)?;
+    let out_dir = &opts.out_path;
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
+
+    let scheme = resolve_scheme(&opts)?;
+    let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
+    let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
+    let mono_bytes = read_opt_font(opts.font_mono.as_ref())?;
+    let fonts = FontSet {
+        ui_regular: ui_bytes.as_deref(),
+        ui_bold: bold_bytes.as_deref(),
+        mono: mono_bytes.as_deref(),
+    };
+
+    // Shot 1: Default 1920x1080 state (Dash tab, Workspace 2, Pause button, Audio speaker mute toggle)
+    let cfg1 = ShellConfig::caelestia_defaults();
+    let model1 = ShellModel::demo_default(&cfg1);
+
+    // Shot 2: Media tab + Workspace 4 + Browser globe icon + Nordic Drift + 92% volume + "wez" search
+    let cfg2 = ShellConfig::caelestia_defaults();
+    let mut model2 = ShellModel::demo_default(&cfg2);
+    model2.apply_action(ComponentAction::SwitchWorkspace(4));
+    model2.active_window_icon = IconKind::Browser;
+    model2.apply_action(ComponentAction::SelectDashboardTab(DashboardTab::Media));
+    model2.apply_action(ComponentAction::MediaNext);
+    model2.apply_action(ComponentAction::SetVolumePercent(92));
+    model2.launcher_query = "wez".to_string();
+
+    // Shot 3: Performance tab + Audio/Mic muted + Display/DND/VPN toggles + Game OFF + all 7 bar icons + Session power
+    let mut cfg3 = ShellConfig::caelestia_defaults();
+    for entry in &mut cfg3.bar.status_icons {
+        entry.enabled = true;
+    }
+    for entry in &mut cfg3.quick_toggles {
+        if entry.id == QuickToggleId::Settings {
+            entry.enabled = false;
+        }
+        if entry.id == QuickToggleId::Vpn {
+            entry.enabled = true;
+        }
+    }
+    let mut model3 = ShellModel::demo_default(&cfg3);
+    model3.apply_action(ComponentAction::SelectDashboardTab(
+        DashboardTab::Performance,
+    ));
+    model3.telemetry.cpu_pct = 64;
+    model3.telemetry.gpu_pct = 48;
+    model3.telemetry.ram_mb = 82;
+    model3.telemetry.ram_frac = 0.42;
+    model3.apply_action(ComponentAction::ToggleAudioMute);
+    model3.apply_action(ComponentAction::ToggleMicMute);
+    model3.apply_action(ComponentAction::ToggleQuickSetting(QuickToggleId::Display));
+    model3.apply_action(ComponentAction::ToggleQuickSetting(QuickToggleId::Dnd));
+    model3.apply_action(ComponentAction::ToggleQuickSetting(QuickToggleId::Vpn));
+    model3.apply_action(ComponentAction::ToggleQuickSetting(QuickToggleId::GameMode));
+    model3.apply_action(ComponentAction::ToggleDrawer(DrawerTarget::Session));
+
+    // Shot 4: Compact 1366x768 layout + Weather tab + Workspace 1 + 23:59 clock + tray bg OFF + "rog" search + 34% volume
+    let mut cfg4 = ShellConfig::caelestia_defaults();
+    cfg4.bar.tray.background = false;
+    let mut model4 = ShellModel::demo_default(&cfg4);
+    model4.apply_action(ComponentAction::SwitchWorkspace(1));
+    model4.apply_action(ComponentAction::SelectDashboardTab(DashboardTab::Weather));
+    model4.clock_hour = "23".to_string();
+    model4.clock_minute = "59".to_string();
+    model4.apply_action(ComponentAction::SetVolumePercent(34));
+    model4.launcher_query = "rog".to_string();
+
+    let shots = [
+        (
+            "component-01-default.png",
+            1920_u32,
+            1080_u32,
+            &cfg1,
+            &model1,
+        ),
+        ("component-02-media-ws4.png", 1920, 1080, &cfg2, &model2),
+        (
+            "component-03-perf-muted-toggles.png",
+            1920,
+            1080,
+            &cfg3,
+            &model3,
+        ),
+        ("component-04-weather-1366.png", 1366, 768, &cfg4, &model4),
+    ];
+
+    for (filename, w, h, cfg, model) in shots {
+        let out_file = out_dir.join(filename);
+        let list = build_scene_with_model(w, h, &scheme, cfg, model);
+        validate_layout_bounds(&list)?;
+        render_to_png_file(&list, fonts, &out_file).map_err(|e| e.to_string())?;
+        println!(
+            "rendered {w}x{h} gallery shot `{}` ({} commands, {} panels, {} components)",
+            out_file.display(),
+            list.commands.len(),
+            list.panels.len(),
+            list.components.len()
+        );
+    }
+
+    Ok(())
 }
