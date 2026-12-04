@@ -4,6 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
 $reportPath = Join-Path $OutDir "windows-vm-report.txt"
 
 Add-Type -AssemblyName System.Drawing
@@ -85,6 +86,24 @@ public static class WinCapture {
             return string.Format("{0}x{1} ({2}/{3} non-dark sampled pixels)", bmp.Width, bmp.Height, bright, total);
         }
     }
+
+    public static IntPtr FindWindowByClass(string cls) {
+        return FindWindow(cls, null);
+    }
+
+    public static bool FilesDiffer(string a, string b) {
+        byte[] ba = System.IO.File.ReadAllBytes(a);
+        byte[] bb = System.IO.File.ReadAllBytes(b);
+        if (ba.Length != bb.Length) {
+            return true;
+        }
+        for (int i = 0; i < ba.Length; i++) {
+            if (ba[i] != bb[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 "@
 $refs = @("System.Drawing")
@@ -111,7 +130,9 @@ try {
     $notepadProc = Start-Process "notepad.exe" -PassThru -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 400
 
-    $shellExe = Resolve-Path ".\target\release\hyprwin-shell.exe"
+    $shellExe = (Resolve-Path ".\target\release\hyprwin-shell.exe").Path
+    $stdoutLog = Join-Path $OutDir "shell-stdout.log"
+    $stderrLog = Join-Path $OutDir "shell-stderr.log"
     $shellArgs = @(
         "--desktop",
         "--width", "1000",
@@ -122,18 +143,31 @@ try {
         "--font-mono", "C:\Windows\Fonts\consola.ttf",
         "--auto-close-ms", "20000"
     )
-    $shellProc = Start-Process $shellExe -ArgumentList $shellArgs -PassThru
+    $shellProc = Start-Process -FilePath $shellExe -ArgumentList $shellArgs -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
 
     $hwnd = [IntPtr]::Zero
     for ($i = 0; $i -lt 50; $i++) {
-        $hwnd = [WinCapture]::FindWindow("HyprWinCaelestiaShellWindow", $null)
+        $hwnd = [WinCapture]::FindWindowByClass("HyprWinCaelestiaShellWindow")
+        if ($hwnd -eq [IntPtr]::Zero) {
+            $shellProc.Refresh()
+            if ($shellProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                $hwnd = $shellProc.MainWindowHandle
+            }
+        }
         if ($hwnd -ne [IntPtr]::Zero) {
             break
+        }
+        if ($shellProc.HasExited) {
+            $outTxt = if (Test-Path $stdoutLog) { Get-Content $stdoutLog -Raw } else { "" }
+            $errTxt = if (Test-Path $stderrLog) { Get-Content $stderrLog -Raw } else { "" }
+            throw "hyprwin-shell.exe exited early with code $($shellProc.ExitCode): stdout=`"$outTxt`" stderr=`"$errTxt`""
         }
         Start-Sleep -Milliseconds 200
     }
     if ($hwnd -eq [IntPtr]::Zero) {
-        throw "Timed out waiting for HyprWinCaelestiaShellWindow HWND"
+        $outTxt = if (Test-Path $stdoutLog) { Get-Content $stdoutLog -Raw } else { "" }
+        $errTxt = if (Test-Path $stderrLog) { Get-Content $stderrLog -Raw } else { "" }
+        throw "Timed out waiting for HyprWinCaelestiaShellWindow HWND (pid=$($shellProc.Id)): stdout=`"$outTxt`" stderr=`"$errTxt`""
     }
 
     [void][WinCapture]::ShowWindow($hwnd, 5)
@@ -173,15 +207,12 @@ try {
     $weatherStats = [WinCapture]::PixelStats($weatherShot)
     $lines += "Weather Win  : $weatherShot -> $weatherStats"
 
-    $perfBytes = [System.IO.File]::ReadAllBytes($perfShot)
-    $weatherBytes = [System.IO.File]::ReadAllBytes($weatherShot)
-    $same = ($perfBytes.Length -eq $weatherBytes.Length) -and (
-        [System.Linq.Enumerable]::SequenceEqual($perfBytes, $weatherBytes)
-    )
-    if ($same) {
+    if (-not [WinCapture]::FilesDiffer($perfShot, $weatherShot)) {
         throw "WM_CHAR Tab did not change PrintWindow pixels between Performance and Weather"
     }
-    $lines += "Interactive Tab Switch: VERIFIED (Performance PNG=$($perfBytes.Length)B vs Weather PNG=$($weatherBytes.Length)B)"
+    $perfLen = (Get-Item $perfShot).Length
+    $weatherLen = (Get-Item $weatherShot).Length
+    $lines += "Interactive Tab Switch: VERIFIED (Performance PNG=${perfLen}B vs Weather PNG=${weatherLen}B)"
 }
 finally {
     if ($shellProc -and -not $shellProc.HasExited) {
