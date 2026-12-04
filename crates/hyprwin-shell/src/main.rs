@@ -303,6 +303,11 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     model4.apply_action(ComponentAction::SetVolumePercent(34));
     model4.launcher_query = "rog".to_string();
 
+    // Shot 5: Full 1920x1080 WeatherTab view
+    let cfg5 = ShellConfig::caelestia_defaults();
+    let mut model5 = ShellModel::demo_default(&cfg5);
+    model5.apply_action(ComponentAction::SelectDashboardTab(DashboardTab::Weather));
+
     let shots = [
         (
             "component-01-default.png",
@@ -320,6 +325,7 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
             &model3,
         ),
         ("component-04-weather-1366.png", 1366, 768, &cfg4, &model4),
+        ("component-05-weather-1080.png", 1920, 1080, &cfg5, &model5),
     ];
 
     for (filename, w, h, cfg, model) in shots {

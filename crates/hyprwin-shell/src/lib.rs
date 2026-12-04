@@ -18,7 +18,7 @@ pub use paint::{
 pub use raster::{FontSet, RasterError, rasterize_paint_list, render_to_png_file};
 pub use state::{
     AppBadgeRole, ComponentAction, ComponentId, DashboardTab, LauncherApp, MediaState, MediaTrack,
-    ShellModel, TelemetryState,
+    ShellModel, TelemetryState, WeatherDay, WeatherState,
 };
 pub use theme::{CaelestiaScheme, SchemeError};
 pub use verify::{ComponentCheckReport, run_component_test_suite};

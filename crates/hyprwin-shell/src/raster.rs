@@ -98,6 +98,7 @@ impl<'a> LoadedFonts<'a> {
 ///
 /// # Errors
 /// Returns [`RasterError`] if dimensions are invalid or font bytes cannot be parsed.
+#[allow(clippy::too_many_lines)]
 pub fn rasterize_paint_list(list: &PaintList, fonts: FontSet<'_>) -> Result<Pixmap, RasterError> {
     let mut pixmap = Pixmap::new(list.width, list.height)
         .ok_or(RasterError::InvalidDimensions(list.width, list.height))?;
@@ -194,6 +195,47 @@ pub fn rasterize_paint_list(list: &PaintList, fonts: FontSet<'_>) -> Result<Pixm
             PaintCommand::VectorIcon { kind, rect, color } => {
                 draw_icon(&mut pixmap, *kind, *rect, *color);
             }
+            PaintCommand::Arc {
+                cx,
+                cy,
+                r,
+                start_deg,
+                sweep_deg,
+                stroke_width,
+                color,
+            } => draw_arc(
+                &mut pixmap,
+                *cx,
+                *cy,
+                *r,
+                *start_deg,
+                *sweep_deg,
+                *stroke_width,
+                *color,
+            ),
+            PaintCommand::ScallopedBadge {
+                cx,
+                cy,
+                r,
+                lobes,
+                depth,
+                fill,
+                stroke,
+            } => draw_scalloped_badge(&mut pixmap, *cx, *cy, *r, *lobes, *depth, *fill, *stroke),
+            PaintCommand::Sparkline {
+                rect,
+                values,
+                stroke_color,
+                fill_color,
+                stroke_width,
+            } => draw_sparkline(
+                &mut pixmap,
+                *rect,
+                values,
+                *stroke_color,
+                *fill_color,
+                *stroke_width,
+            ),
         }
     }
 
@@ -498,6 +540,176 @@ fn draw_line(pixmap: &mut Pixmap, x1: f32, y1: f32, x2: f32, y2: f32, color: Rgb
         ..Stroke::default()
     };
     pixmap.stroke_path(&path, &paint, &style, Transform::identity(), None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_arc(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    r: f32,
+    start_deg: f32,
+    sweep_deg: f32,
+    stroke_width: f32,
+    color: Rgba,
+) {
+    const SEGMENTS: usize = 48;
+    if r <= 0.5 || sweep_deg.abs() <= 0.5 {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    for i in 0..=SEGMENTS {
+        let t = (i as f32) / (SEGMENTS as f32);
+        let rad = (start_deg + sweep_deg * t).to_radians();
+        let px = cx + r * rad.cos();
+        let py = cy + r * rad.sin();
+        if i == 0 {
+            pb.move_to(px, py);
+        } else {
+            pb.line_to(px, py);
+        }
+    }
+    let Some(path) = pb.finish() else {
+        return;
+    };
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    paint.set_color(to_skia_color(color));
+    let style = Stroke {
+        width: stroke_width,
+        line_cap: LineCap::Round,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(&path, &paint, &style, Transform::identity(), None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_scalloped_badge(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    r: f32,
+    lobes: u8,
+    depth: f32,
+    fill: Rgba,
+    stroke: Option<(Rgba, f32)>,
+) {
+    const SAMPLES: usize = 96;
+    if r <= 1.0 {
+        return;
+    }
+    let lobe_f = f32::from(lobes.max(3));
+    let mut pb = PathBuilder::new();
+    for i in 0..SAMPLES {
+        let theta = ((i as f32) / (SAMPLES as f32)) * std::f32::consts::TAU;
+        let radial = r * (1.0 + depth * (lobe_f * theta).cos());
+        let px = cx + radial * theta.cos();
+        let py = cy + radial * theta.sin();
+        if i == 0 {
+            pb.move_to(px, py);
+        } else {
+            pb.line_to(px, py);
+        }
+    }
+    pb.close();
+    let Some(path) = pb.finish() else {
+        return;
+    };
+
+    let mut fill_paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    fill_paint.set_color(to_skia_color(fill));
+    pixmap.fill_path(
+        &path,
+        &fill_paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+
+    if let Some((col, sw)) = stroke {
+        let mut stroke_paint = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
+        stroke_paint.set_color(to_skia_color(col));
+        let style = Stroke {
+            width: sw,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&path, &stroke_paint, &style, Transform::identity(), None);
+    }
+}
+
+fn draw_sparkline(
+    pixmap: &mut Pixmap,
+    rect: UiRect,
+    values: &[f32],
+    stroke_color: Rgba,
+    fill_color: Rgba,
+    stroke_width: f32,
+) {
+    if values.len() < 2 || rect.w <= 2.0 || rect.h <= 2.0 {
+        return;
+    }
+    let bottom = rect.y + rect.h;
+    let step = rect.w / ((values.len() - 1) as f32);
+
+    let point_at = |idx: usize, val: f32| -> (f32, f32) {
+        let clamped = val.clamp(0.0, 1.0);
+        let px = rect.x + (idx as f32) * step;
+        let py = rect.y + (1.0 - clamped) * (rect.h - 2.0) + 1.0;
+        (px, py)
+    };
+
+    let mut fill_pb = PathBuilder::new();
+    let mut line_pb = PathBuilder::new();
+    for (idx, &val) in values.iter().enumerate() {
+        let (px, py) = point_at(idx, val);
+        if idx == 0 {
+            fill_pb.move_to(px, bottom);
+            fill_pb.line_to(px, py);
+            line_pb.move_to(px, py);
+        } else {
+            fill_pb.line_to(px, py);
+            line_pb.line_to(px, py);
+        }
+    }
+    fill_pb.line_to(rect.x + rect.w, bottom);
+    fill_pb.close();
+
+    if let Some(fill_path) = fill_pb.finish() {
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
+        paint.set_color(to_skia_color(fill_color));
+        pixmap.fill_path(
+            &fill_path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+
+    if let Some(line_path) = line_pb.finish() {
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
+        paint.set_color(to_skia_color(stroke_color));
+        let style = Stroke {
+            width: stroke_width,
+            line_cap: LineCap::Round,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&line_path, &paint, &style, Transform::identity(), None);
+    }
 }
 
 struct TextRun<'a> {
@@ -1106,6 +1318,366 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 r.y + s * 0.22,
                 r.x + s * 0.44,
                 r.y + s * 0.22,
+                color,
+                sw,
+            );
+        }
+        IconKind::CpuChip => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.24, r.y + s * 0.24, s * 0.52, s * 0.52),
+                2.5,
+                false,
+                None,
+                Some((color, sw)),
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx - s * 0.10, cy - s * 0.10, s * 0.20, s * 0.20),
+                1.0,
+                false,
+                Some(color),
+                None,
+            );
+            for offset in [-0.14_f32, 0.14_f32] {
+                draw_line(
+                    pixmap,
+                    cx + s * offset,
+                    r.y + s * 0.10,
+                    cx + s * offset,
+                    r.y + s * 0.22,
+                    color,
+                    sw,
+                );
+                draw_line(
+                    pixmap,
+                    cx + s * offset,
+                    r.y + s * 0.78,
+                    cx + s * offset,
+                    r.y + s * 0.90,
+                    color,
+                    sw,
+                );
+                draw_line(
+                    pixmap,
+                    r.x + s * 0.10,
+                    cy + s * offset,
+                    r.x + s * 0.22,
+                    cy + s * offset,
+                    color,
+                    sw,
+                );
+                draw_line(
+                    pixmap,
+                    r.x + s * 0.78,
+                    cy + s * offset,
+                    r.x + s * 0.90,
+                    cy + s * offset,
+                    color,
+                    sw,
+                );
+            }
+        }
+        IconKind::Thermometer => {
+            draw_line(
+                pixmap,
+                cx,
+                r.y + s * 0.14,
+                cx,
+                cy + s * 0.18,
+                color,
+                (sw * 1.1).max(1.8),
+            );
+            draw_circle(pixmap, cx, cy + s * 0.22, s * 0.16, Some(color), None);
+        }
+        IconKind::HardDrive => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.14, r.y + s * 0.22, s * 0.72, s * 0.56),
+                3.0,
+                false,
+                None,
+                Some((color, sw)),
+            );
+            draw_line(
+                pixmap,
+                r.x + s * 0.20,
+                cy + s * 0.08,
+                r.x + s * 0.80,
+                cy + s * 0.08,
+                color,
+                sw,
+            );
+            draw_circle(
+                pixmap,
+                r.x + s * 0.68,
+                cy + s * 0.20,
+                sw * 0.75,
+                Some(color),
+                None,
+            );
+        }
+        IconKind::SwapVert => {
+            draw_line(
+                pixmap,
+                cx - s * 0.18,
+                r.y + s * 0.20,
+                cx - s * 0.18,
+                r.y + s * 0.78,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx - s * 0.30,
+                r.y + s * 0.34,
+                cx - s * 0.18,
+                r.y + s * 0.18,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.18,
+                r.y + s * 0.22,
+                cx + s * 0.18,
+                r.y + s * 0.80,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.18,
+                r.y + s * 0.82,
+                cx + s * 0.30,
+                r.y + s * 0.66,
+                color,
+                sw,
+            );
+        }
+        IconKind::MemoryRam => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.12, r.y + s * 0.28, s * 0.76, s * 0.42),
+                2.5,
+                false,
+                None,
+                Some((color, sw)),
+            );
+            for slot in [-0.18_f32, 0.0, 0.18_f32] {
+                draw_rounded_rect(
+                    pixmap,
+                    UiRect::new(cx + s * slot - s * 0.05, cy - s * 0.10, s * 0.10, s * 0.18),
+                    1.0,
+                    false,
+                    Some(color),
+                    None,
+                );
+            }
+        }
+        IconKind::Bolt => {
+            draw_line(
+                pixmap,
+                cx + s * 0.12,
+                r.y + s * 0.12,
+                cx - s * 0.16,
+                cy + s * 0.04,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx - s * 0.16,
+                cy + s * 0.04,
+                cx + s * 0.14,
+                cy + s * 0.04,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.14,
+                cy + s * 0.04,
+                cx - s * 0.10,
+                r.y + s * 0.88,
+                color,
+                sw,
+            );
+        }
+        IconKind::Sun => {
+            draw_circle(pixmap, cx, cy, s * 0.20, Some(color), None);
+            for step in 0..8_u8 {
+                let rad = (f32::from(step) * 45.0).to_radians();
+                draw_line(
+                    pixmap,
+                    cx + rad.cos() * (s * 0.30),
+                    cy + rad.sin() * (s * 0.30),
+                    cx + rad.cos() * (s * 0.42),
+                    cy + rad.sin() * (s * 0.42),
+                    color,
+                    sw,
+                );
+            }
+        }
+        IconKind::MoonStars => {
+            let rad = s * 0.36;
+            let mut pb = PathBuilder::new();
+            let steps = 28_usize;
+            for i in 0..=steps {
+                let t = (i as f32) / (steps as f32);
+                let ang = (295.0 - t * 240.0).to_radians();
+                let px = cx + rad * ang.cos();
+                let py = cy + rad * ang.sin();
+                if i == 0 {
+                    pb.move_to(px, py);
+                } else {
+                    pb.line_to(px, py);
+                }
+            }
+            let start_ang = 295.0_f32.to_radians();
+            pb.quad_to(
+                cx - s * 0.08,
+                cy + s * 0.04,
+                cx + rad * start_ang.cos(),
+                cy + rad * start_ang.sin(),
+            );
+            pb.close();
+            if let Some(path) = pb.finish() {
+                let mut paint = Paint {
+                    anti_alias: true,
+                    ..Paint::default()
+                };
+                paint.set_color(to_skia_color(color));
+                pixmap.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+            let sx = cx + s * 0.22;
+            let sy = cy - s * 0.16;
+            let sr = (s * 0.10).max(2.0);
+            draw_line(pixmap, sx - sr, sy, sx + sr, sy, color, (sw * 0.9).max(1.2));
+            draw_line(pixmap, sx, sy - sr, sx, sy + sr, color, (sw * 0.9).max(1.2));
+        }
+        IconKind::PartlyCloudy => {
+            draw_circle(
+                pixmap,
+                cx - s * 0.16,
+                cy - s * 0.14,
+                s * 0.16,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx - s * 0.12, cy - s * 0.02, s * 0.48, s * 0.28),
+                s * 0.14,
+                false,
+                Some(color),
+                None,
+            );
+        }
+        IconKind::Cloud => {
+            draw_circle(
+                pixmap,
+                cx - s * 0.14,
+                cy + s * 0.04,
+                s * 0.18,
+                Some(color),
+                None,
+            );
+            draw_circle(
+                pixmap,
+                cx + s * 0.06,
+                cy - s * 0.04,
+                s * 0.22,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx - s * 0.28, cy + s * 0.02, s * 0.62, s * 0.26),
+                s * 0.13,
+                false,
+                Some(color),
+                None,
+            );
+        }
+        IconKind::Rain => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx - s * 0.26, r.y + s * 0.20, s * 0.56, s * 0.28),
+                s * 0.14,
+                false,
+                Some(color),
+                None,
+            );
+            for dx in [-0.14_f32, 0.02_f32, 0.18_f32] {
+                draw_line(
+                    pixmap,
+                    cx + s * dx,
+                    cy + s * 0.10,
+                    cx + s * (dx - 0.08),
+                    r.y + s * 0.84,
+                    color,
+                    sw,
+                );
+            }
+        }
+        IconKind::Sunrise => {
+            draw_arc(pixmap, cx, cy + s * 0.10, s * 0.24, 180.0, 180.0, sw, color);
+            draw_line(
+                pixmap,
+                r.x + s * 0.14,
+                cy + s * 0.18,
+                r.x + s * 0.86,
+                cy + s * 0.18,
+                color,
+                sw,
+            );
+            draw_line(pixmap, cx, r.y + s * 0.16, cx, r.y + s * 0.34, color, sw);
+        }
+        IconKind::WaterDrop => {
+            draw_circle(pixmap, cx, cy + s * 0.12, s * 0.22, Some(color), None);
+            draw_line(
+                pixmap,
+                cx - s * 0.16,
+                cy + s * 0.04,
+                cx,
+                r.y + s * 0.16,
+                color,
+                sw * 1.15,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.16,
+                cy + s * 0.04,
+                cx,
+                r.y + s * 0.16,
+                color,
+                sw * 1.15,
+            );
+        }
+        IconKind::Wind => {
+            draw_line(
+                pixmap,
+                r.x + s * 0.14,
+                cy - s * 0.16,
+                r.x + s * 0.78,
+                cy - s * 0.16,
+                color,
+                sw,
+            );
+            draw_line(pixmap, r.x + s * 0.14, cy, r.x + s * 0.86, cy, color, sw);
+            draw_line(
+                pixmap,
+                r.x + s * 0.22,
+                cy + s * 0.16,
+                r.x + s * 0.68,
+                cy + s * 0.16,
                 color,
                 sw,
             );

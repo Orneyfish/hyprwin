@@ -63,13 +63,57 @@ impl MediaState {
     }
 }
 
-/// Live system resource telemetry rendered in the Dashboard.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Live system resource telemetry rendered across Dash and Performance tabs.
+#[derive(Debug, Clone, PartialEq)]
 pub struct TelemetryState {
     pub cpu_pct: u8,
+    pub cpu_name: String,
+    pub cpu_temp_c: u8,
     pub gpu_pct: u8,
+    pub gpu_name: String,
+    pub gpu_temp_c: u8,
     pub ram_mb: u32,
     pub ram_frac: f32,
+    pub ram_used_gib: f32,
+    pub ram_total_gib: f32,
+    pub storage_pct: u8,
+    pub storage_used_gib: u32,
+    pub storage_total_gib: u32,
+    pub storage_mount: String,
+    pub net_down_history: Vec<f32>,
+    pub net_up_history: Vec<f32>,
+    pub net_down_label: String,
+    pub net_up_label: String,
+    pub net_total_label: String,
+    pub battery_pct: u8,
+    pub battery_charging: bool,
+    pub battery_status: String,
+}
+
+/// Single day entry inside [`WeatherState::forecast`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeatherDay {
+    pub day: String,
+    pub date: String,
+    pub icon: IconKind,
+    pub min_c: i16,
+    pub max_c: i16,
+}
+
+/// Complete atmospheric state rendered in Caelestia's `WeatherTab`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeatherState {
+    pub city: String,
+    pub date_full: String,
+    pub temp_c: i16,
+    pub feels_like_c: i16,
+    pub description: String,
+    pub icon: IconKind,
+    pub humidity_pct: u8,
+    pub wind_kmh: u8,
+    pub sunrise: String,
+    pub sunset: String,
+    pub forecast: Vec<WeatherDay>,
 }
 
 /// Launcher catalog entry with keyword tags for fuzzy matching.
@@ -155,6 +199,7 @@ pub struct ShellModel {
     pub dashboard_tab: DashboardTab,
     pub media: MediaState,
     pub telemetry: TelemetryState,
+    pub weather: WeatherState,
     pub volume_percent: u8,
     pub audio_muted: bool,
     pub mic_muted: bool,
@@ -214,12 +259,8 @@ impl ShellModel {
                 playing: true,
                 progress: 0.62,
             },
-            telemetry: TelemetryState {
-                cpu_pct: 14,
-                gpu_pct: 9,
-                ram_mb: 49,
-                ram_frac: 0.24,
-            },
+            telemetry: default_telemetry(),
+            weather: default_weather(),
             volume_percent: 68,
             audio_muted: false,
             mic_muted: false,
@@ -440,4 +481,103 @@ fn default_launcher_apps() -> Vec<LauncherApp> {
             badge: AppBadgeRole::Info,
         },
     ]
+}
+
+fn default_telemetry() -> TelemetryState {
+    TelemetryState {
+        cpu_pct: 14,
+        cpu_name: "AMD Ryzen 9 8945HS".to_string(),
+        cpu_temp_c: 62,
+        gpu_pct: 9,
+        gpu_name: "NVIDIA RTX 4060".to_string(),
+        gpu_temp_c: 54,
+        ram_mb: 49,
+        ram_frac: 0.42,
+        ram_used_gib: 13.4,
+        ram_total_gib: 32.0,
+        storage_pct: 54,
+        storage_used_gib: 512,
+        storage_total_gib: 954,
+        storage_mount: "C:\\ NVMe SSD".to_string(),
+        net_down_history: vec![
+            0.18, 0.24, 0.42, 0.35, 0.62, 0.58, 0.78, 0.64, 0.51, 0.72, 0.88, 0.67, 0.55, 0.74,
+            0.82, 0.69,
+        ],
+        net_up_history: vec![
+            0.08, 0.10, 0.14, 0.12, 0.22, 0.19, 0.28, 0.24, 0.18, 0.26, 0.34, 0.25, 0.20, 0.30,
+            0.32, 0.27,
+        ],
+        net_down_label: "42.8 MB/s".to_string(),
+        net_up_label: "6.4 MB/s".to_string(),
+        net_total_label: "↓1.8G ↑240M".to_string(),
+        battery_pct: 84,
+        battery_charging: true,
+        battery_status: "Charging".to_string(),
+    }
+}
+
+fn default_weather() -> WeatherState {
+    WeatherState {
+        city: "Bengaluru".to_string(),
+        date_full: "Friday, December 4".to_string(),
+        temp_c: 18,
+        feels_like_c: 17,
+        description: "Clear Twilight Sky".to_string(),
+        icon: IconKind::MoonStars,
+        humidity_pct: 54,
+        wind_kmh: 8,
+        sunrise: "06:28".to_string(),
+        sunset: "17:52".to_string(),
+        forecast: vec![
+            WeatherDay {
+                day: "Today".to_string(),
+                date: "Dec 4".to_string(),
+                icon: IconKind::MoonStars,
+                min_c: 14,
+                max_c: 24,
+            },
+            WeatherDay {
+                day: "Sat".to_string(),
+                date: "Dec 5".to_string(),
+                icon: IconKind::PartlyCloudy,
+                min_c: 15,
+                max_c: 25,
+            },
+            WeatherDay {
+                day: "Sun".to_string(),
+                date: "Dec 6".to_string(),
+                icon: IconKind::Sun,
+                min_c: 16,
+                max_c: 26,
+            },
+            WeatherDay {
+                day: "Mon".to_string(),
+                date: "Dec 7".to_string(),
+                icon: IconKind::Cloud,
+                min_c: 15,
+                max_c: 23,
+            },
+            WeatherDay {
+                day: "Tue".to_string(),
+                date: "Dec 8".to_string(),
+                icon: IconKind::Rain,
+                min_c: 14,
+                max_c: 21,
+            },
+            WeatherDay {
+                day: "Wed".to_string(),
+                date: "Dec 9".to_string(),
+                icon: IconKind::PartlyCloudy,
+                min_c: 14,
+                max_c: 24,
+            },
+            WeatherDay {
+                day: "Thu".to_string(),
+                date: "Dec 10".to_string(),
+                icon: IconKind::Sun,
+                min_c: 15,
+                max_c: 26,
+            },
+        ],
+    }
 }

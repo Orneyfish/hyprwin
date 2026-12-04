@@ -91,7 +91,7 @@ pub fn build_scene_with_model(
     );
 
     if dashboard_open {
-        draw_top_dashboard(&mut list, scheme, model, work_x, work_w, frame_pad);
+        draw_top_dashboard(&mut list, scheme, model, work_x, work_w, hf, frame_pad);
     }
 
     let utilities_rect = if sidebar_open {
@@ -763,16 +763,23 @@ fn draw_outer_frame_and_bar(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_top_dashboard(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
     model: &ShellModel,
     work_x: f32,
     work_w: f32,
+    hf: f32,
     frame_pad: f32,
 ) {
-    let w = 684.0_f32;
-    let h = 236.0_f32;
+    let (w, h) = match model.dashboard_tab {
+        DashboardTab::Dash | DashboardTab::Media => (684.0_f32, 236.0_f32),
+        DashboardTab::Performance | DashboardTab::Weather => (
+            (work_w - 140.0).clamp(684.0, 860.0),
+            if hf < 860.0 { 392.0 } else { 432.0 },
+        ),
+    };
     let x = work_x + (work_w - w) * 0.5;
     let y = frame_pad;
     let rect = UiRect::new(x, y, w, h);
@@ -846,8 +853,8 @@ fn draw_top_dashboard(
     match model.dashboard_tab {
         DashboardTab::Dash => draw_dashboard_home_cards(list, scheme, model, x, y),
         DashboardTab::Media => draw_dashboard_media_tab(list, scheme, model, x, y, w),
-        DashboardTab::Performance => draw_dashboard_perf_tab(list, scheme, model, x, y, w),
-        DashboardTab::Weather => draw_dashboard_weather_tab(list, scheme, x, y, w),
+        DashboardTab::Performance => draw_dashboard_perf_tab(list, scheme, model, x, y, w, h),
+        DashboardTab::Weather => draw_dashboard_weather_tab(list, scheme, model, x, y, w, h),
     }
 }
 
@@ -1168,6 +1175,7 @@ fn draw_dashboard_media_tab(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_dashboard_perf_tab(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
@@ -1175,87 +1183,894 @@ fn draw_dashboard_perf_tab(
     x: f32,
     y: f32,
     w: f32,
+    h: f32,
 ) {
-    let body = UiRect::new(x + 18.0, y + 60.0, w - 36.0, 158.0);
+    let body = UiRect::new(x + 18.0, y + 58.0, w - 36.0, h - 74.0);
     list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
-    list.push(PaintCommand::RoundedRect {
-        rect: body,
-        radius: 18.0,
-        squircle: true,
-        fill: Some(scheme.surface_container),
-        stroke: None,
-    });
-    list.push(PaintCommand::Text {
-        x: body.x + 20.0,
-        y: body.y + 22.0,
-        max_width: body.w - 40.0,
-        size: 16.0,
-        font: FontRole::UiBold,
-        align: TextAlign::Left,
-        color: scheme.primary,
-        text: "System Telemetry & Compositor Budget".to_string(),
-    });
-    list.push(PaintCommand::Text {
-        x: body.x + 20.0,
-        y: body.y + 58.0,
-        max_width: body.w - 40.0,
-        size: 13.0,
-        font: FontRole::Mono,
-        align: TextAlign::Left,
-        color: scheme.on_surface,
-        text: format!(
-            "CPU: {}%  |  NVIDIA RTX GPU: {}%  |  Shell RSS: {} MB",
-            model.telemetry.cpu_pct, model.telemetry.gpu_pct, model.telemetry.ram_mb
-        ),
-    });
-    list.push(PaintCommand::Text {
-        x: body.x + 20.0,
-        y: body.y + 92.0,
-        max_width: body.w - 40.0,
-        size: 12.5,
-        font: FontRole::Mono,
-        align: TextAlign::Left,
-        color: scheme.secondary,
-        text: "DirectComposition Flip Sequential · CloakLedger: Armed · 165 Hz VSync".to_string(),
-    });
+
+    let gap = 12.0_f32;
+    let batt_w = 112.0_f32;
+    let main_w = body.w - batt_w - gap;
+    let top_h = ((body.h - gap) * 0.43).round();
+    let bot_y = body.y + top_h + gap;
+    let bot_h = body.h - top_h - gap;
+
+    // 1. Top Row: HeroCard (CPU) + HeroCard (GPU) matching Caelestia `HeroCard.qml`
+    let hero_w = (main_w - gap) * 0.5;
+    let cpu_rect = UiRect::new(body.x, body.y, hero_w, top_h);
+    let gpu_rect = UiRect::new(body.x + hero_w + gap, body.y, hero_w, top_h);
+
+    draw_perf_hero_card(
+        list,
+        scheme,
+        cpu_rect,
+        IconKind::CpuChip,
+        "CPU",
+        &model.telemetry.cpu_name,
+        model.telemetry.cpu_pct,
+        model.telemetry.cpu_temp_c,
+        scheme.primary,
+        scheme.primary_container,
+    );
+    draw_perf_hero_card(
+        list,
+        scheme,
+        gpu_rect,
+        IconKind::Display,
+        "GPU",
+        &model.telemetry.gpu_name,
+        model.telemetry.gpu_pct,
+        model.telemetry.gpu_temp_c,
+        scheme.secondary,
+        scheme.secondary_container,
+    );
+
+    // 2. Bottom Row: StorageCard + NetworkCard + MemoryCard matching `Performance.qml`
+    let card_w = (main_w - gap * 2.0) / 3.0;
+    let storage_rect = UiRect::new(body.x, bot_y, card_w, bot_h);
+    let network_rect = UiRect::new(body.x + card_w + gap, bot_y, card_w, bot_h);
+    let memory_rect = UiRect::new(body.x + (card_w + gap) * 2.0, bot_y, card_w, bot_h);
+
+    draw_perf_storage_card(list, scheme, model, storage_rect);
+    draw_perf_network_card(list, scheme, model, network_rect);
+    draw_perf_memory_card(list, scheme, model, memory_rect);
+
+    // 3. Right Vertical Liquid BatteryTank matching `BatteryTank.qml`
+    let batt_rect = UiRect::new(body.x + main_w + gap, body.y, batt_w, body.h);
+    draw_perf_battery_tank(list, scheme, model, batt_rect);
 }
 
-fn draw_dashboard_weather_tab(
+#[allow(clippy::too_many_arguments)]
+fn draw_perf_hero_card(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
-    x: f32,
-    y: f32,
-    w: f32,
+    card: UiRect,
+    icon: IconKind,
+    label: &str,
+    sub_label: &str,
+    usage_pct: u8,
+    temp_c: u8,
+    accent: Rgba,
+    badge_fill: Rgba,
 ) {
-    let body = UiRect::new(x + 18.0, y + 60.0, w - 36.0, 158.0);
-    list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
     list.push(PaintCommand::RoundedRect {
-        rect: body,
-        radius: 18.0,
+        rect: card,
+        radius: 20.0,
         squircle: true,
         fill: Some(scheme.surface_container),
-        stroke: None,
+        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
     });
+
+    // Circular progress ring + inner icon
+    let dial_x = card.x + 36.0;
+    let dial_y = card.y + 34.0;
+    let ring_r = 18.0_f32;
+    list.push(PaintCommand::Arc {
+        cx: dial_x,
+        cy: dial_y,
+        r: ring_r,
+        start_deg: 0.0,
+        sweep_deg: 360.0,
+        stroke_width: 3.5,
+        color: scheme.surface_container_highest,
+    });
+    let usage_frac = (f32::from(usage_pct) / 100.0).clamp(0.0, 1.0);
+    if usage_frac > 0.01 {
+        list.push(PaintCommand::Arc {
+            cx: dial_x,
+            cy: dial_y,
+            r: ring_r,
+            start_deg: -90.0,
+            sweep_deg: 360.0 * usage_frac,
+            stroke_width: 3.8,
+            color: accent,
+        });
+    }
+    list.push(PaintCommand::VectorIcon {
+        kind: icon,
+        rect: UiRect::new(dial_x - 8.5, dial_y - 8.5, 17.0, 17.0),
+        color: accent,
+    });
+
+    // Title & chip sub-label
     list.push(PaintCommand::Text {
-        x: body.x + 20.0,
-        y: body.y + 24.0,
-        max_width: body.w - 40.0,
-        size: 20.0,
+        x: card.x + 64.0,
+        y: card.y + 15.0,
+        max_width: card.w - 160.0,
+        size: 14.5,
         font: FontRole::UiBold,
         align: TextAlign::Left,
-        color: scheme.secondary,
-        text: "12°C  ·  Clear Twilight Sky".to_string(),
+        color: accent,
+        text: label.to_string(),
     });
     list.push(PaintCommand::Text {
-        x: body.x + 20.0,
-        y: body.y + 66.0,
-        max_width: body.w - 40.0,
-        size: 13.0,
+        x: card.x + 64.0,
+        y: card.y + 36.0,
+        max_width: card.w - 160.0,
+        size: 11.5,
         font: FontRole::UiRegular,
         align: TextAlign::Left,
         color: scheme.on_surface_variant,
-        text: "Wind 8 km/h NW  ·  Humidity 54%  ·  Low 7°C / High 15°C".to_string(),
+        text: sub_label.to_string(),
     });
+
+    // Bottom-right MaterialShape scalloped usage badge (Cookie4Sided / Sunny / SoftBurst)
+    let bcx = card.x + card.w - 48.0;
+    let bcy = card.y + card.h - 42.0;
+    let lobes = if usage_pct >= 80 {
+        12_u8
+    } else if usage_pct >= 40 {
+        8_u8
+    } else {
+        4_u8
+    };
+    list.push(PaintCommand::Text {
+        x: bcx - 36.0,
+        y: bcy - 44.0,
+        max_width: 72.0,
+        size: 11.0,
+        font: FontRole::UiRegular,
+        align: TextAlign::Center,
+        color: scheme.on_surface_variant,
+        text: "Usage".to_string(),
+    });
+    list.push(PaintCommand::ScallopedBadge {
+        cx: bcx,
+        cy: bcy,
+        r: 29.0,
+        lobes,
+        depth: if lobes == 4 { 0.08 } else { 0.10 },
+        fill: badge_fill,
+        stroke: Some((with_alpha(accent, 0x66), 1.0)),
+    });
+    list.push(PaintCommand::Text {
+        x: bcx - 28.0,
+        y: bcy - 9.0,
+        max_width: 56.0,
+        size: 15.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: accent,
+        text: format!("{usage_pct}%"),
+    });
+
+    // Bottom-left sensor temperature + progress bar
+    let temp_color = if temp_c > 90 { scheme.error } else { accent };
+    let temp_y = card.y + card.h - 44.0;
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Thermometer,
+        rect: UiRect::new(card.x + 15.0, temp_y, 15.0, 15.0),
+        color: temp_color,
+    });
+    list.push(PaintCommand::Text {
+        x: card.x + 34.0,
+        y: temp_y + 1.0,
+        max_width: 90.0,
+        size: 12.5,
+        font: FontRole::Mono,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: format!("{temp_c}°C"),
+    });
+    let bar_w = (card.w - 116.0).max(80.0);
+    let bar_y = card.y + card.h - 21.0;
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(card.x + 16.0, bar_y, bar_w, 6.0),
+        radius: 3.0,
+        squircle: false,
+        fill: Some(scheme.surface_container_highest),
+        stroke: None,
+    });
+    let temp_frac = (f32::from(temp_c) / 100.0).clamp(0.05, 1.0);
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(card.x + 16.0, bar_y, bar_w * temp_frac, 6.0),
+        radius: 3.0,
+        squircle: false,
+        fill: Some(temp_color),
+        stroke: None,
+    });
+}
+
+fn draw_perf_storage_card(
+    list: &mut PaintList,
+    scheme: &CaelestiaScheme,
+    model: &ShellModel,
+    card: UiRect,
+) {
+    list.push(PaintCommand::RoundedRect {
+        rect: card,
+        radius: 20.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+    });
+
+    let gcx = card.x + 52.0;
+    let gcy = card.y + 62.0;
+    let gr = 34.0_f32;
+    list.push(PaintCommand::Arc {
+        cx: gcx,
+        cy: gcy,
+        r: gr,
+        start_deg: 135.0,
+        sweep_deg: 270.0,
+        stroke_width: 5.5,
+        color: scheme.surface_container_highest,
+    });
+    let frac = (f32::from(model.telemetry.storage_pct) / 100.0).clamp(0.0, 1.0);
+    if frac > 0.01 {
+        list.push(PaintCommand::Arc {
+            cx: gcx,
+            cy: gcy,
+            r: gr,
+            start_deg: 135.0,
+            sweep_deg: 270.0 * frac,
+            stroke_width: 5.5,
+            color: scheme.secondary,
+        });
+    }
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::HardDrive,
+        rect: UiRect::new(gcx - 7.0, gcy - 22.0, 14.0, 14.0),
+        color: scheme.secondary,
+    });
+    list.push(PaintCommand::Text {
+        x: gcx - 28.0,
+        y: gcy - 5.0,
+        max_width: 56.0,
+        size: 13.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.secondary,
+        text: format!("{}%", model.telemetry.storage_pct),
+    });
+    list.push(PaintCommand::Text {
+        x: gcx - 28.0,
+        y: gcy + 13.0,
+        max_width: 56.0,
+        size: 10.5,
+        font: FontRole::UiRegular,
+        align: TextAlign::Center,
+        color: scheme.on_surface_variant,
+        text: "Used".to_string(),
+    });
+
+    list.push(PaintCommand::Text {
+        x: card.x + 98.0,
+        y: card.y + 38.0,
+        max_width: card.w - 110.0,
+        size: 13.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: "Storage".to_string(),
+    });
+    list.push(PaintCommand::Text {
+        x: card.x + 98.0,
+        y: card.y + 60.0,
+        max_width: card.w - 110.0,
+        size: 11.5,
+        font: FontRole::Mono,
+        align: TextAlign::Left,
+        color: scheme.secondary,
+        text: format!(
+            "{}/{} GiB",
+            model.telemetry.storage_used_gib, model.telemetry.storage_total_gib
+        ),
+    });
+
+    let pill = UiRect::new(card.x + 14.0, card.y + card.h - 42.0, card.w - 28.0, 28.0);
+    list.push(PaintCommand::RoundedRect {
+        rect: pill,
+        radius: 14.0,
+        squircle: false,
+        fill: Some(scheme.secondary_container),
+        stroke: Some((with_alpha(scheme.secondary, 0x44), 1.0)),
+    });
+    list.push(PaintCommand::Text {
+        x: pill.x + 10.0,
+        y: pill.y + 6.5,
+        max_width: pill.w - 34.0,
+        size: 11.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.on_secondary_container,
+        text: model.telemetry.storage_mount.clone(),
+    });
+    let chev_x = pill.x + pill.w - 22.0;
+    let chev_y = pill.y + 12.0;
+    list.push(PaintCommand::Line {
+        x1: chev_x,
+        y1: chev_y,
+        x2: chev_x + 4.0,
+        y2: chev_y + 4.5,
+        color: scheme.on_secondary_container,
+        width: 1.6,
+    });
+    list.push(PaintCommand::Line {
+        x1: chev_x + 4.0,
+        y1: chev_y + 4.5,
+        x2: chev_x + 8.0,
+        y2: chev_y,
+        color: scheme.on_secondary_container,
+        width: 1.6,
+    });
+}
+
+fn draw_perf_network_card(
+    list: &mut PaintList,
+    scheme: &CaelestiaScheme,
+    model: &ShellModel,
+    card: UiRect,
+) {
+    list.push(PaintCommand::RoundedRect {
+        rect: card,
+        radius: 20.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::SwapVert,
+        rect: UiRect::new(card.x + 14.0, card.y + 14.0, 16.0, 16.0),
+        color: scheme.primary,
+    });
+    list.push(PaintCommand::Text {
+        x: card.x + 36.0,
+        y: card.y + 13.5,
+        max_width: card.w - 50.0,
+        size: 13.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: "Network".to_string(),
+    });
+
+    let plot = UiRect::new(
+        card.x + 14.0,
+        card.y + 38.0,
+        card.w - 28.0,
+        (card.h - 108.0).max(36.0),
+    );
+    list.push(PaintCommand::RoundedRect {
+        rect: plot,
+        radius: 10.0,
+        squircle: false,
+        fill: Some(scheme.surface_container_low),
+        stroke: Some((with_alpha(scheme.outline_variant, 0x44), 1.0)),
+    });
+    list.push(PaintCommand::Sparkline {
+        rect: UiRect::new(plot.x + 4.0, plot.y + 4.0, plot.w - 8.0, plot.h - 8.0),
+        values: model.telemetry.net_down_history.clone(),
+        stroke_color: scheme.tertiary,
+        fill_color: with_alpha(scheme.tertiary, 0x3A),
+        stroke_width: 2.0,
+    });
+    list.push(PaintCommand::Sparkline {
+        rect: UiRect::new(plot.x + 4.0, plot.y + 4.0, plot.w - 8.0, plot.h - 8.0),
+        values: model.telemetry.net_up_history.clone(),
+        stroke_color: scheme.secondary,
+        fill_color: with_alpha(scheme.secondary, 0x26),
+        stroke_width: 1.8,
+    });
+
+    let stats = [
+        (
+            "Down",
+            model.telemetry.net_down_label.as_str(),
+            scheme.tertiary,
+        ),
+        (
+            "Up",
+            model.telemetry.net_up_label.as_str(),
+            scheme.secondary,
+        ),
+        (
+            "Total",
+            model.telemetry.net_total_label.as_str(),
+            scheme.on_surface_variant,
+        ),
+    ];
+    let base_y = card.y + card.h - 60.0;
+    for (i, (label, val, col)) in stats.iter().enumerate() {
+        let ry = base_y + (i as f32) * 18.0;
+        list.push(PaintCommand::Text {
+            x: card.x + 14.0,
+            y: ry,
+            max_width: 72.0,
+            size: 11.0,
+            font: FontRole::UiRegular,
+            align: TextAlign::Left,
+            color: scheme.on_surface_variant,
+            text: (*label).to_string(),
+        });
+        list.push(PaintCommand::Text {
+            x: card.x + 70.0,
+            y: ry,
+            max_width: card.w - 84.0,
+            size: 11.0,
+            font: FontRole::Mono,
+            align: TextAlign::Right,
+            color: *col,
+            text: (*val).to_string(),
+        });
+    }
+}
+
+fn draw_perf_memory_card(
+    list: &mut PaintList,
+    scheme: &CaelestiaScheme,
+    model: &ShellModel,
+    card: UiRect,
+) {
+    list.push(PaintCommand::RoundedRect {
+        rect: card,
+        radius: 20.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::MemoryRam,
+        rect: UiRect::new(card.x + 14.0, card.y + 14.0, 16.0, 16.0),
+        color: scheme.tertiary,
+    });
+    list.push(PaintCommand::Text {
+        x: card.x + 36.0,
+        y: card.y + 13.5,
+        max_width: card.w - 50.0,
+        size: 13.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: "Memory".to_string(),
+    });
+
+    let gcx = card.x + card.w * 0.5;
+    let gcy = card.y + card.h * 0.54;
+    let gr = (card.h * 0.22).clamp(28.0, 38.0);
+    list.push(PaintCommand::Arc {
+        cx: gcx,
+        cy: gcy,
+        r: gr,
+        start_deg: 135.0,
+        sweep_deg: 270.0,
+        stroke_width: 6.0,
+        color: scheme.surface_container_highest,
+    });
+    let frac = model.telemetry.ram_frac.clamp(0.0, 1.0);
+    if frac > 0.01 {
+        list.push(PaintCommand::Arc {
+            cx: gcx,
+            cy: gcy,
+            r: gr,
+            start_deg: 135.0,
+            sweep_deg: 270.0 * frac,
+            stroke_width: 6.0,
+            color: scheme.tertiary,
+        });
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let mem_pct = (frac * 100.0).round() as u8;
+    list.push(PaintCommand::Text {
+        x: gcx - 32.0,
+        y: gcy - 10.0,
+        max_width: 64.0,
+        size: 14.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.tertiary,
+        text: format!("{mem_pct}%"),
+    });
+    list.push(PaintCommand::Text {
+        x: gcx - 32.0,
+        y: gcy + 10.0,
+        max_width: 64.0,
+        size: 10.5,
+        font: FontRole::UiRegular,
+        align: TextAlign::Center,
+        color: scheme.on_surface_variant,
+        text: "Used".to_string(),
+    });
+    list.push(PaintCommand::Text {
+        x: card.x + 12.0,
+        y: card.y + card.h - 26.0,
+        max_width: card.w - 24.0,
+        size: 11.5,
+        font: FontRole::Mono,
+        align: TextAlign::Center,
+        color: scheme.on_surface,
+        text: format!(
+            "{:.1} / {:.0} GiB",
+            model.telemetry.ram_used_gib, model.telemetry.ram_total_gib
+        ),
+    });
+}
+
+fn draw_perf_battery_tank(
+    list: &mut PaintList,
+    scheme: &CaelestiaScheme,
+    model: &ShellModel,
+    tank: UiRect,
+) {
+    list.push(PaintCommand::RoundedRect {
+        rect: tank,
+        radius: 20.0,
+        squircle: true,
+        fill: Some(scheme.surface_container_high),
+        stroke: Some((with_alpha(scheme.outline_variant, 0x66), 1.0)),
+    });
+
+    let frac = (f32::from(model.telemetry.battery_pct) / 100.0).clamp(0.0, 1.0);
+    let fill_h = (tank.h * frac).clamp(0.0, tank.h);
+    let liquid_top = tank.y + tank.h - fill_h;
+    if fill_h > 4.0 {
+        list.push(PaintCommand::GradientRect {
+            rect: UiRect::new(tank.x, liquid_top, tank.w, fill_h),
+            radius: 18.0,
+            squircle: true,
+            start: scheme.secondary,
+            end: scheme.primary,
+            horizontal: false,
+        });
+    }
+
+    let header_on_fill = liquid_top < tank.y + 52.0;
+    let hdr_icon_col = if header_on_fill {
+        scheme.on_primary
+    } else {
+        scheme.primary
+    };
+    let hdr_text_col = if header_on_fill {
+        scheme.on_primary
+    } else {
+        scheme.on_surface
+    };
+
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Battery,
+        rect: UiRect::new(tank.x + 14.0, tank.y + 14.0, 20.0, 20.0),
+        color: hdr_icon_col,
+    });
+    list.push(PaintCommand::Text {
+        x: tank.x + 14.0,
+        y: tank.y + 38.0,
+        max_width: tank.w - 28.0,
+        size: 13.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: hdr_text_col,
+        text: "Battery".to_string(),
+    });
+
+    let footer_on_fill = fill_h >= 54.0;
+    let sub_col = if footer_on_fill {
+        scheme.on_primary
+    } else {
+        scheme.on_surface_variant
+    };
+    let pct_col = if footer_on_fill {
+        scheme.on_primary
+    } else {
+        scheme.primary
+    };
+
+    list.push(PaintCommand::Text {
+        x: tank.x + 10.0,
+        y: tank.y + tank.h - 54.0,
+        max_width: tank.w - 22.0,
+        size: 11.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Right,
+        color: sub_col,
+        text: model.telemetry.battery_status.clone(),
+    });
+    if model.telemetry.battery_charging {
+        list.push(PaintCommand::VectorIcon {
+            kind: IconKind::Bolt,
+            rect: UiRect::new(tank.x + 14.0, tank.y + tank.h - 32.0, 18.0, 18.0),
+            color: pct_col,
+        });
+    }
+    list.push(PaintCommand::Text {
+        x: tank.x + 32.0,
+        y: tank.y + tank.h - 35.0,
+        max_width: tank.w - 44.0,
+        size: 21.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Right,
+        color: pct_col,
+        text: format!("{}%", model.telemetry.battery_pct),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_dashboard_weather_tab(
+    list: &mut PaintList,
+    scheme: &CaelestiaScheme,
+    model: &ShellModel,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) {
+    let body = UiRect::new(x + 18.0, y + 58.0, w - 36.0, h - 74.0);
+    list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
+
+    let weather = &model.weather;
+    let compact = body.h < 336.0;
+    let hero_h = if compact { 82.0_f32 } else { 96.0_f32 };
+    let det_h = 54.0_f32;
+
+    // 1. Header row: City & Date (left) + Sunrise & Sunset (right)
+    list.push(PaintCommand::Text {
+        x: body.x + 6.0,
+        y: body.y,
+        max_width: body.w * 0.52,
+        size: 20.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: weather.city.clone(),
+    });
+    list.push(PaintCommand::Text {
+        x: body.x + 6.0,
+        y: body.y + 25.0,
+        max_width: body.w * 0.52,
+        size: 11.5,
+        font: FontRole::UiRegular,
+        align: TextAlign::Left,
+        color: scheme.on_surface_variant,
+        text: weather.date_full.clone(),
+    });
+
+    let stats_right = [
+        (
+            body.x + body.w - 208.0,
+            IconKind::Sunrise,
+            "Sunrise",
+            weather.sunrise.as_str(),
+            scheme.warning,
+        ),
+        (
+            body.x + body.w - 102.0,
+            IconKind::MoonStars,
+            "Sunset",
+            weather.sunset.as_str(),
+            scheme.tertiary,
+        ),
+    ];
+    for (sx, icon, lbl, val, col) in stats_right {
+        list.push(PaintCommand::VectorIcon {
+            kind: icon,
+            rect: UiRect::new(sx, body.y + 6.0, 22.0, 22.0),
+            color: col,
+        });
+        list.push(PaintCommand::Text {
+            x: sx + 28.0,
+            y: body.y + 3.0,
+            max_width: 70.0,
+            size: 10.5,
+            font: FontRole::UiRegular,
+            align: TextAlign::Left,
+            color: scheme.on_surface_variant,
+            text: lbl.to_string(),
+        });
+        list.push(PaintCommand::Text {
+            x: sx + 28.0,
+            y: body.y + 18.0,
+            max_width: 70.0,
+            size: 12.5,
+            font: FontRole::Mono,
+            align: TextAlign::Left,
+            color: scheme.on_surface,
+            text: val.to_string(),
+        });
+    }
+
+    // 2. Hero current temperature pill
+    let hero = UiRect::new(body.x, body.y + 46.0, body.w, hero_h);
+    list.push(PaintCommand::GradientRect {
+        rect: hero,
+        radius: 28.0,
+        squircle: true,
+        start: scheme.surface_container,
+        end: scheme.surface_container_high,
+        horizontal: true,
+    });
+    list.push(PaintCommand::RoundedRect {
+        rect: hero,
+        radius: 28.0,
+        squircle: true,
+        fill: None,
+        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+    });
+    let center_x = hero.x + hero.w * 0.5;
+    list.push(PaintCommand::VectorIcon {
+        kind: weather.icon,
+        rect: UiRect::new(center_x - 104.0, hero.y + (hero.h - 46.0) * 0.5, 46.0, 46.0),
+        color: scheme.secondary,
+    });
+    list.push(PaintCommand::Text {
+        x: center_x - 42.0,
+        y: hero.y + (hero.h - 58.0) * 0.5,
+        max_width: 150.0,
+        size: 36.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.primary,
+        text: format!("{}°C", weather.temp_c),
+    });
+    list.push(PaintCommand::Text {
+        x: center_x - 40.0,
+        y: hero.y + (hero.h - 58.0) * 0.5 + 42.0,
+        max_width: 190.0,
+        size: 12.5,
+        font: FontRole::UiRegular,
+        align: TextAlign::Left,
+        color: scheme.on_surface_variant,
+        text: weather.description.clone(),
+    });
+
+    // 3. Three Detail Cards (Humidity, Feels like, Wind)
+    let det_y = hero.y + hero.h + 10.0;
+    let det_gap = 12.0_f32;
+    let det_w = (body.w - det_gap * 2.0) / 3.0;
+    let humidity_str = format!("{}%", weather.humidity_pct);
+    let feels_str = format!("{}°C", weather.feels_like_c);
+    let wind_str = format!("{} km/h", weather.wind_kmh);
+    let details = [
+        (
+            IconKind::WaterDrop,
+            "Humidity",
+            humidity_str.as_str(),
+            scheme.secondary,
+        ),
+        (
+            IconKind::Thermometer,
+            "Feels like",
+            feels_str.as_str(),
+            scheme.primary,
+        ),
+        (IconKind::Wind, "Wind", wind_str.as_str(), scheme.tertiary),
+    ];
+    for (i, (icon, label, val, col)) in details.iter().enumerate() {
+        let dx = body.x + (i as f32) * (det_w + det_gap);
+        let dcard = UiRect::new(dx, det_y, det_w, det_h);
+        list.push(PaintCommand::RoundedRect {
+            rect: dcard,
+            radius: 16.0,
+            squircle: true,
+            fill: Some(scheme.surface_container),
+            stroke: Some((with_alpha(scheme.outline_variant, 0x44), 1.0)),
+        });
+        let group_x = dcard.x + (dcard.w - 102.0) * 0.5;
+        list.push(PaintCommand::VectorIcon {
+            kind: *icon,
+            rect: UiRect::new(group_x, dcard.y + 15.0, 22.0, 22.0),
+            color: *col,
+        });
+        list.push(PaintCommand::Text {
+            x: group_x + 32.0,
+            y: dcard.y + 10.0,
+            max_width: 78.0,
+            size: 11.0,
+            font: FontRole::UiRegular,
+            align: TextAlign::Left,
+            color: scheme.on_surface_variant,
+            text: (*label).to_string(),
+        });
+        list.push(PaintCommand::Text {
+            x: group_x + 32.0,
+            y: dcard.y + 27.0,
+            max_width: 78.0,
+            size: 13.5,
+            font: FontRole::UiBold,
+            align: TextAlign::Left,
+            color: scheme.on_surface,
+            text: (*val).to_string(),
+        });
+    }
+
+    // 4. 7-day forecast strip
+    let fc_title_y = det_y + det_h + 10.0;
+    list.push(PaintCommand::Text {
+        x: body.x + 6.0,
+        y: fc_title_y,
+        max_width: 220.0,
+        size: 12.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: "7-day forecast".to_string(),
+    });
+
+    let fc_y = fc_title_y + 22.0;
+    let fc_h = (body.y + body.h - fc_y).max(74.0);
+    let fc_gap = 10.0_f32;
+    let fc_count = weather.forecast.len().max(1);
+    let fc_w = (body.w - fc_gap * ((fc_count - 1) as f32)) / (fc_count as f32);
+
+    for (i, day) in weather.forecast.iter().enumerate() {
+        let fx = body.x + (i as f32) * (fc_w + fc_gap);
+        let fcard = UiRect::new(fx, fc_y, fc_w, fc_h);
+        list.push(PaintCommand::RoundedRect {
+            rect: fcard,
+            radius: 16.0,
+            squircle: true,
+            fill: Some(scheme.surface_container),
+            stroke: Some((
+                if i == 0 {
+                    with_alpha(scheme.primary, 0x88)
+                } else {
+                    with_alpha(scheme.outline_variant, 0x44)
+                },
+                1.0,
+            )),
+        });
+        list.push(PaintCommand::Text {
+            x: fcard.x + 4.0,
+            y: fcard.y + 8.0,
+            max_width: fcard.w - 8.0,
+            size: 12.5,
+            font: FontRole::UiBold,
+            align: TextAlign::Center,
+            color: scheme.primary,
+            text: day.day.clone(),
+        });
+        list.push(PaintCommand::Text {
+            x: fcard.x + 4.0,
+            y: fcard.y + 25.0,
+            max_width: fcard.w - 8.0,
+            size: 10.5,
+            font: FontRole::UiRegular,
+            align: TextAlign::Center,
+            color: scheme.on_surface_variant,
+            text: day.date.clone(),
+        });
+        let icon_col = match day.icon {
+            IconKind::Sun | IconKind::PartlyCloudy => scheme.warning,
+            IconKind::Rain => scheme.info,
+            IconKind::Cloud => scheme.secondary,
+            _ => scheme.primary,
+        };
+        let icon_y = fcard.y + (fcard.h * 0.5) - 9.0;
+        list.push(PaintCommand::VectorIcon {
+            kind: day.icon,
+            rect: UiRect::new(fcard.x + fcard.w * 0.5 - 12.0, icon_y, 24.0, 24.0),
+            color: icon_col,
+        });
+        list.push(PaintCommand::Text {
+            x: fcard.x + 4.0,
+            y: fcard.y + fcard.h - 22.0,
+            max_width: fcard.w - 8.0,
+            size: 11.5,
+            font: FontRole::UiBold,
+            align: TextAlign::Center,
+            color: scheme.tertiary,
+            text: format!("{}° / {}°", day.min_c, day.max_c),
+        });
+    }
 }
 
 fn draw_right_osd(

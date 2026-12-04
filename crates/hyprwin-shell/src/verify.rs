@@ -840,6 +840,14 @@ pub fn check_multi_resolution_and_themes() -> Result<String, String> {
                     .map_err(|e| format!("{} {}x{} {:?}: {e}", scheme.name, w, h, mode))?;
                 validated += 1;
             }
+            for tab in [DashboardTab::Performance, DashboardTab::Weather] {
+                let mut model = ShellModel::demo_default(&cfg);
+                model.apply_action(ComponentAction::SelectDashboardTab(tab));
+                let list = build_scene_with_model(w, h, scheme, &cfg, &model);
+                validate_layout_bounds(&list)
+                    .map_err(|e| format!("{} {}x{} {:?}: {e}", scheme.name, w, h, tab))?;
+                validated += 1;
+            }
         }
     }
 

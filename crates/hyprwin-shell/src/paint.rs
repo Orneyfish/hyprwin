@@ -76,6 +76,20 @@ pub enum IconKind {
     Folder,
     TraySync,
     TrayShield,
+    CpuChip,
+    Thermometer,
+    HardDrive,
+    SwapVert,
+    MemoryRam,
+    Bolt,
+    Sun,
+    MoonStars,
+    PartlyCloudy,
+    Cloud,
+    Rain,
+    Sunrise,
+    WaterDrop,
+    Wind,
 }
 
 /// Horizontal text alignment inside a [`PaintCommand::Text`] box.
@@ -154,6 +168,34 @@ pub enum PaintCommand {
         kind: IconKind,
         rect: UiRect,
         color: Rgba,
+    },
+    /// Circular or open-bottom gauge arc stroke (`start_deg` clockwise in screen coords).
+    Arc {
+        cx: f32,
+        cy: f32,
+        r: f32,
+        start_deg: f32,
+        sweep_deg: f32,
+        stroke_width: f32,
+        color: Rgba,
+    },
+    /// Material 3 scalloped/flower badge shape (`Cookie4Sided` / `Sunny` / `SoftBurst`).
+    ScallopedBadge {
+        cx: f32,
+        cy: f32,
+        r: f32,
+        lobes: u8,
+        depth: f32,
+        fill: Rgba,
+        stroke: Option<(Rgba, f32)>,
+    },
+    /// Smooth timeseries sparkline polyline with translucent area fill beneath.
+    Sparkline {
+        rect: UiRect,
+        values: Vec<f32>,
+        stroke_color: Rgba,
+        fill_color: Rgba,
+        stroke_width: f32,
     },
 }
 
