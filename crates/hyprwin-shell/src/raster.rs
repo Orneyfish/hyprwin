@@ -12,7 +12,7 @@ use tiny_skia::{
     Point, RadialGradient, SpreadMode, Stroke, Transform,
 };
 
-use crate::paint::{FontRole, IconKind, PaintCommand, PaintList, TextAlign, UiRect};
+use crate::paint::{FilletCorner, FontRole, IconKind, PaintCommand, PaintList, TextAlign, UiRect};
 
 /// Optional TTF font slices for UI regular, UI bold, and monospace code/numbers.
 #[derive(Debug, Clone, Copy, Default)]
@@ -236,6 +236,13 @@ pub fn rasterize_paint_list(list: &PaintList, fonts: FontSet<'_>) -> Result<Pixm
                 *fill_color,
                 *stroke_width,
             ),
+            PaintCommand::ConcaveFillet {
+                x,
+                y,
+                r,
+                corner,
+                color,
+            } => draw_concave_fillet(&mut pixmap, *x, *y, *r, *corner, *color),
         }
     }
 
@@ -709,6 +716,58 @@ fn draw_sparkline(
             ..Stroke::default()
         };
         pixmap.stroke_path(&line_path, &paint, &style, Transform::identity(), None);
+    }
+}
+
+fn draw_concave_fillet(
+    pixmap: &mut Pixmap,
+    x: f32,
+    y: f32,
+    r: f32,
+    corner: FilletCorner,
+    color: Rgba,
+) {
+    if r <= 0.5 {
+        return;
+    }
+    let k = r * 0.552_28;
+    let mut pb = PathBuilder::new();
+    match corner {
+        FilletCorner::TopLeft => {
+            pb.move_to(x, y);
+            pb.line_to(x + r, y);
+            pb.cubic_to(x + r - k, y, x, y + r - k, x, y + r);
+        }
+        FilletCorner::TopRight => {
+            pb.move_to(x + r, y);
+            pb.line_to(x + r, y + r);
+            pb.cubic_to(x + r, y + r - k, x + k, y, x, y);
+        }
+        FilletCorner::BottomLeft => {
+            pb.move_to(x, y + r);
+            pb.line_to(x, y);
+            pb.cubic_to(x, y + k, x + r - k, y + r, x + r, y + r);
+        }
+        FilletCorner::BottomRight => {
+            pb.move_to(x + r, y + r);
+            pb.line_to(x, y + r);
+            pb.cubic_to(x + k, y + r, x + r, y + k, x + r, y);
+        }
+    }
+    pb.close();
+    if let Some(path) = pb.finish() {
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
+        paint.set_color(to_skia_color(color));
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
@@ -1678,6 +1737,157 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 cy + s * 0.16,
                 r.x + s * 0.68,
                 cy + s * 0.16,
+                color,
+                sw,
+            );
+        }
+        IconKind::DashboardGrid => {
+            let gap = s * 0.12;
+            let cell = s * 0.28;
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.14, r.y + s * 0.14, cell, cell * 1.15),
+                2.0,
+                false,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(
+                    r.x + s * 0.14 + cell + gap,
+                    r.y + s * 0.14,
+                    cell,
+                    cell * 0.78,
+                ),
+                2.0,
+                false,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(
+                    r.x + s * 0.14,
+                    r.y + s * 0.14 + cell * 1.15 + gap,
+                    cell,
+                    cell * 0.78,
+                ),
+                2.0,
+                false,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(
+                    r.x + s * 0.14 + cell + gap,
+                    r.y + s * 0.14 + cell * 0.78 + gap,
+                    cell,
+                    cell * 1.15,
+                ),
+                2.0,
+                false,
+                Some(color),
+                None,
+            );
+        }
+        IconKind::SpeedGauge => {
+            draw_arc(pixmap, cx, cy + s * 0.08, s * 0.34, 150.0, 240.0, sw, color);
+            draw_line(
+                pixmap,
+                cx,
+                cy + s * 0.08,
+                cx + s * 0.20,
+                cy - s * 0.14,
+                color,
+                sw * 1.1,
+            );
+            draw_circle(
+                pixmap,
+                cx,
+                cy + s * 0.08,
+                (s * 0.08).max(1.5),
+                Some(color),
+                None,
+            );
+        }
+        IconKind::Coffee => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.16, cy - s * 0.14, s * 0.48, s * 0.42),
+                3.5,
+                false,
+                Some(color),
+                None,
+            );
+            draw_arc(
+                pixmap,
+                r.x + s * 0.64,
+                cy + s * 0.04,
+                s * 0.14,
+                -90.0,
+                180.0,
+                sw,
+                color,
+            );
+            draw_line(
+                pixmap,
+                r.x + s * 0.14,
+                cy + s * 0.36,
+                r.x + s * 0.76,
+                cy + s * 0.36,
+                color,
+                sw,
+            );
+        }
+        IconKind::UserPerson => {
+            draw_circle(pixmap, cx, cy - s * 0.16, s * 0.18, Some(color), None);
+            draw_arc(
+                pixmap,
+                cx,
+                cy + s * 0.36,
+                s * 0.32,
+                195.0,
+                150.0,
+                sw * 1.5,
+                color,
+            );
+        }
+        IconKind::ChevronUpDown => {
+            draw_line(
+                pixmap,
+                cx - s * 0.18,
+                cy - s * 0.12,
+                cx,
+                cy - s * 0.28,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx,
+                cy - s * 0.28,
+                cx + s * 0.18,
+                cy - s * 0.12,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx - s * 0.18,
+                cy + s * 0.12,
+                cx,
+                cy + s * 0.28,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx,
+                cy + s * 0.28,
+                cx + s * 0.18,
+                cy + s * 0.12,
                 color,
                 sw,
             );

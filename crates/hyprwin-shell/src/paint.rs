@@ -90,6 +90,20 @@ pub enum IconKind {
     Sunrise,
     WaterDrop,
     Wind,
+    DashboardGrid,
+    SpeedGauge,
+    Coffee,
+    UserPerson,
+    ChevronUpDown,
+}
+
+/// Which corner of an `r x r` square holds the filled bezel spandrel of a concave quarter-circle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilletCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 /// Horizontal text alignment inside a [`PaintCommand::Text`] box.
@@ -196,6 +210,14 @@ pub enum PaintCommand {
         stroke_color: Rgba,
         fill_color: Rgba,
         stroke_width: f32,
+    },
+    /// Inverted concave quarter-circle spandrel merging a drawer seamlessly into the outer bezel.
+    ConcaveFillet {
+        x: f32,
+        y: f32,
+        r: f32,
+        corner: FilletCorner,
+        color: Rgba,
     },
 }
 

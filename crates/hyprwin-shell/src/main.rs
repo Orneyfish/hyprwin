@@ -253,7 +253,7 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     let cfg1 = ShellConfig::caelestia_defaults();
     let model1 = ShellModel::demo_default(&cfg1);
 
-    // Shot 2: Media tab + Workspace 4 + Browser globe icon + Nordic Drift + 92% volume + "wez" search
+    // Shot 2: Media tab + Workspace 4 + Browser globe icon + Nordic Drift + 92% volume + "kit" search
     let cfg2 = ShellConfig::caelestia_defaults();
     let mut model2 = ShellModel::demo_default(&cfg2);
     model2.apply_action(ComponentAction::SwitchWorkspace(4));
@@ -261,9 +261,9 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     model2.apply_action(ComponentAction::SelectDashboardTab(DashboardTab::Media));
     model2.apply_action(ComponentAction::MediaNext);
     model2.apply_action(ComponentAction::SetVolumePercent(92));
-    model2.launcher_query = "wez".to_string();
+    model2.launcher_query = "kit".to_string();
 
-    // Shot 3: Performance tab + Audio/Mic muted + Display/DND/VPN toggles + Game OFF + all 7 bar icons + Session power
+    // Shot 3: Real laptop Performance tab + KeepAwake ON + Audio/Mic muted + toggles + all 7 bar icons + Session
     let mut cfg3 = ShellConfig::caelestia_defaults();
     for entry in &mut cfg3.bar.status_icons {
         entry.enabled = true;
@@ -280,10 +280,9 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     model3.apply_action(ComponentAction::SelectDashboardTab(
         DashboardTab::Performance,
     ));
-    model3.telemetry.cpu_pct = 64;
-    model3.telemetry.gpu_pct = 48;
-    model3.telemetry.ram_mb = 82;
-    model3.telemetry.ram_frac = 0.42;
+    model3.telemetry.cpu_pct = 44;
+    model3.telemetry.gpu_pct = 31;
+    model3.apply_action(ComponentAction::ToggleKeepAwake);
     model3.apply_action(ComponentAction::ToggleAudioMute);
     model3.apply_action(ComponentAction::ToggleMicMute);
     model3.apply_action(ComponentAction::ToggleQuickSetting(QuickToggleId::Display));

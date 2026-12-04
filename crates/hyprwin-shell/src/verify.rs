@@ -680,14 +680,27 @@ pub fn check_sidebar_audio_and_mic() -> Result<String, String> {
     if !model.active_toggles.contains(&QuickToggleId::Mic) {
         return Err("muting mic did not sync QuickToggleId::Mic".to_string());
     }
-    let (_, pix4) = render_checked(1920, 1080, &scheme, &cfg, &model)?;
+    let (list4, pix4) = render_checked(1920, 1080, &scheme, &cfg, &model)?;
     let mic_tile_diff = region_pixel_diff(&pix3, &pix4, mic_tile);
     if mic_tile_diff == 0 {
         return Err("MicStatusRow toggle did not repaint Mic quick toggle".to_string());
     }
 
+    // KeepAwake switch flips and repaints
+    let awake_sw = require_component_rect(&list4, ComponentId::KeepAwakeSwitch)?;
+    let (ax, ay) = awake_sw.center();
+    if model.click_at(&list4, ax, ay) != Some(ComponentAction::ToggleKeepAwake) || !model.keep_awake
+    {
+        return Err("KeepAwakeSwitch click did not enable keep_awake".to_string());
+    }
+    let (_, pix5) = render_checked(1920, 1080, &scheme, &cfg, &model)?;
+    let awake_diff = region_pixel_diff(&pix4, &pix5, awake_sw);
+    if awake_diff == 0 {
+        return Err("KeepAwakeSwitch toggle produced 0 pixel diff".to_string());
+    }
+
     Ok(format!(
-        "slider->OSD ({osd_sync_diff} px), mute->bar ({bar_mute_diff} px), mic->toggle ({mic_tile_diff} px)"
+        "slider->OSD ({osd_sync_diff} px), mute->bar ({bar_mute_diff} px), mic->toggle ({mic_tile_diff} px), awake ({awake_diff} px)"
     ))
 }
 
@@ -761,7 +774,7 @@ pub fn check_sidebar_quick_toggles() -> Result<String, String> {
     ))
 }
 
-/// Verifies fuzzy search filtering (`""`, `"wez"`, `"rog"`, `"zzzz"`) and launching a row.
+/// Verifies fuzzy search filtering (`""`, `"kit"`, `"rog"`, `"zzzz"`) and launching a row.
 pub fn check_launcher_search_and_rows() -> Result<String, String> {
     let scheme = CaelestiaScheme::caelestia_twilight();
     let cfg = ShellConfig::caelestia_defaults();
@@ -774,25 +787,25 @@ pub fn check_launcher_search_and_rows() -> Result<String, String> {
         return Err("LauncherSearchInput click mismatch".to_string());
     }
 
-    model.launcher_query = "wez".to_string();
-    let (list_wez, _) = render_checked(1920, 1080, &scheme, &cfg, &model)?;
-    let wez_rows: Vec<_> = list_wez
+    model.launcher_query = "kit".to_string();
+    let (list_kit, _) = render_checked(1920, 1080, &scheme, &cfg, &model)?;
+    let kit_rows: Vec<_> = list_kit
         .components
         .iter()
         .filter(|c| matches!(c.id, ComponentId::LauncherResultRow(_)))
         .collect();
-    if wez_rows.len() != 1 {
+    if kit_rows.len() != 1 {
         return Err(format!(
-            "query `wez` expected 1 row, got {}",
-            wez_rows.len()
+            "query `kit` expected 1 row, got {}",
+            kit_rows.len()
         ));
     }
 
     model.launcher_query = "rog".to_string();
     let rog_matches = model.filtered_launcher_apps(true);
-    if rog_matches.len() != 1 || rog_matches[0].title != "G-Helper" {
+    if rog_matches.len() != 1 || rog_matches[0].title != "ROG Control" {
         return Err(format!(
-            "query `rog` expected [G-Helper], got {:?}",
+            "query `rog` expected [ROG Control], got {:?}",
             rog_matches.iter().map(|a| &a.title).collect::<Vec<_>>()
         ));
     }
@@ -811,14 +824,14 @@ pub fn check_launcher_search_and_rows() -> Result<String, String> {
     let row0 = require_component_rect(&list_all, ComponentId::LauncherResultRow(0))?;
     let (rx, ry) = row0.center();
     let launched = model.click_at(&list_all, rx, ry);
-    if launched != Some(ComponentAction::LaunchApp("WezTerm".to_string())) {
+    if launched != Some(ComponentAction::LaunchApp("Kitty".to_string())) {
         return Err(format!("LauncherResultRow(0) click produced {launched:?}"));
     }
     if model.shell_state.is_drawer_open(DrawerTarget::Launcher) {
         return Err("launching an app did not close Launcher drawer".to_string());
     }
 
-    Ok("search focus, empty/wez/rog/zzzz filtering, and LaunchApp verified".to_string())
+    Ok("search focus, empty/kit/rog/zzzz filtering, and LaunchApp verified".to_string())
 }
 
 /// Verifies bounds and zero panel/component overlaps across 1920x1080, 2560x1440, 1366x768,
@@ -840,7 +853,12 @@ pub fn check_multi_resolution_and_themes() -> Result<String, String> {
                     .map_err(|e| format!("{} {}x{} {:?}: {e}", scheme.name, w, h, mode))?;
                 validated += 1;
             }
-            for tab in [DashboardTab::Performance, DashboardTab::Weather] {
+            for tab in [
+                DashboardTab::Dash,
+                DashboardTab::Media,
+                DashboardTab::Performance,
+                DashboardTab::Weather,
+            ] {
                 let mut model = ShellModel::demo_default(&cfg);
                 model.apply_action(ComponentAction::SelectDashboardTab(tab));
                 let list = build_scene_with_model(w, h, scheme, &cfg, &model);

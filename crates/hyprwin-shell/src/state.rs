@@ -32,10 +32,20 @@ impl DashboardTab {
     /// Human-readable tab label.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Dash => "Dash",
+            Self::Dash => "Dashboard",
             Self::Media => "Media",
             Self::Performance => "Performance",
             Self::Weather => "Weather",
+        }
+    }
+
+    /// Icon shown above each tab label in Caelestia's `Tabs.qml`.
+    pub const fn icon(self) -> IconKind {
+        match self {
+            Self::Dash => IconKind::DashboardGrid,
+            Self::Media => IconKind::Music,
+            Self::Performance => IconKind::SpeedGauge,
+            Self::Weather => IconKind::Cloud,
         }
     }
 }
@@ -150,6 +160,7 @@ pub enum ComponentId {
 
     // Right sidebar utilities & OSD
     OsdVolumePill,
+    KeepAwakeSwitch,
     AudioMuteToggle,
     AudioVolumeSlider,
     MicStatusRow,
@@ -175,6 +186,7 @@ pub enum ComponentAction {
     MediaNext,
     MediaSeek(f32),
     SetVolumePercent(u8),
+    ToggleKeepAwake,
     ToggleAudioMute,
     ToggleMicMute,
     ToggleQuickSetting(QuickToggleId),
@@ -196,6 +208,10 @@ pub struct ShellModel {
     pub date_label: String,
     pub shell_status: String,
     pub rss_status: String,
+    pub username: String,
+    pub uptime_label: String,
+    pub audio_device: String,
+    pub keep_awake: bool,
     pub dashboard_tab: DashboardTab,
     pub media: MediaState,
     pub telemetry: TelemetryState,
@@ -232,13 +248,17 @@ impl ShellModel {
             shell_state,
             active_workspace: 2,
             occupied_workspaces: [true, true, true, false, false],
-            active_window_title: "WezTerm".to_string(),
+            active_window_title: "kitty".to_string(),
             active_window_icon: IconKind::Terminal,
-            clock_hour: "16".to_string(),
-            clock_minute: "08".to_string(),
+            clock_hour: "17".to_string(),
+            clock_minute: "34".to_string(),
             date_label: "Friday, Dec 4".to_string(),
             shell_status: "Shell: Winlogon Ready".to_string(),
-            rss_status: "38.2 MB RSS | 0.04% CPU".to_string(),
+            rss_status: "5.2 / 30 GiB | 2560x1440".to_string(),
+            username: "orneyfish".to_string(),
+            uptime_label: "up 4h 18m".to_string(),
+            audio_device: "Speakers (Realtek / WASAPI)".to_string(),
+            keep_awake: false,
             dashboard_tab: DashboardTab::Dash,
             media: MediaState {
                 tracks: vec![
@@ -358,6 +378,9 @@ impl ShellModel {
                 self.audio_muted = false;
                 self.osd_visible = true;
             }
+            ComponentAction::ToggleKeepAwake => {
+                self.keep_awake = !self.keep_awake;
+            }
             ComponentAction::ToggleAudioMute => {
                 self.audio_muted = !self.audio_muted;
                 self.osd_visible = true;
@@ -408,6 +431,7 @@ impl ShellModel {
             ComponentId::OsdVolumePill | ComponentId::AudioMuteToggle => {
                 ComponentAction::ToggleAudioMute
             }
+            ComponentId::KeepAwakeSwitch => ComponentAction::ToggleKeepAwake,
             ComponentId::AudioVolumeSlider => {
                 let frac = ((x - region.rect.x) / region.rect.w.max(1.0)).clamp(0.0, 1.0);
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -454,22 +478,22 @@ fn default_launcher_apps() -> Vec<LauncherApp> {
     vec![
         LauncherApp {
             icon: IconKind::Terminal,
-            title: "WezTerm".to_string(),
+            title: "Kitty".to_string(),
             subtitle: "Terminal Emulator  ·  SUPER+Return".to_string(),
-            keywords: "hypr shell terminal console".to_string(),
+            keywords: "hypr kitty shell terminal console".to_string(),
             badge: AppBadgeRole::Success,
         },
         LauncherApp {
             icon: IconKind::Code,
             title: "Antigravity".to_string(),
             subtitle: "Code Editor  ·  SUPER+C".to_string(),
-            keywords: "hypr ide rust editor".to_string(),
+            keywords: "hypr antigravity ide rust editor".to_string(),
             badge: AppBadgeRole::Primary,
         },
         LauncherApp {
             icon: IconKind::Rog,
-            title: "G-Helper".to_string(),
-            subtitle: "ROG Performance & Fans  ·  XF86Launch1".to_string(),
+            title: "ROG Control".to_string(),
+            subtitle: "ASUS Performance & Fans  ·  XF86Launch1".to_string(),
             keywords: "hypr rog asus fan power".to_string(),
             badge: AppBadgeRole::Warning,
         },
@@ -477,7 +501,7 @@ fn default_launcher_apps() -> Vec<LauncherApp> {
             icon: IconKind::Folder,
             title: "Explorer (SeparateProcess)".to_string(),
             subtitle: "File Browser  ·  SUPER+E".to_string(),
-            keywords: "hypr files windows folder".to_string(),
+            keywords: "hypr files explorer windows folder".to_string(),
             badge: AppBadgeRole::Info,
         },
     ]
@@ -485,20 +509,20 @@ fn default_launcher_apps() -> Vec<LauncherApp> {
 
 fn default_telemetry() -> TelemetryState {
     TelemetryState {
-        cpu_pct: 14,
-        cpu_name: "AMD Ryzen 9 8945HS".to_string(),
-        cpu_temp_c: 62,
-        gpu_pct: 9,
-        gpu_name: "NVIDIA RTX 4060".to_string(),
-        gpu_temp_c: 54,
-        ram_mb: 49,
-        ram_frac: 0.42,
-        ram_used_gib: 13.4,
-        ram_total_gib: 32.0,
-        storage_pct: 54,
-        storage_used_gib: 512,
-        storage_total_gib: 954,
-        storage_mount: "C:\\ NVMe SSD".to_string(),
+        cpu_pct: 12,
+        cpu_name: "12th Gen Intel Core i9-12900H".to_string(),
+        cpu_temp_c: 52,
+        gpu_pct: 8,
+        gpu_name: "NVIDIA RTX 3070 Ti Laptop".to_string(),
+        gpu_temp_c: 47,
+        ram_mb: 38,
+        ram_frac: 0.17,
+        ram_used_gib: 5.2,
+        ram_total_gib: 30.0,
+        storage_pct: 30,
+        storage_used_gib: 571,
+        storage_total_gib: 1900,
+        storage_mount: "/  NVMe 1.9T".to_string(),
         net_down_history: vec![
             0.18, 0.24, 0.42, 0.35, 0.62, 0.58, 0.78, 0.64, 0.51, 0.72, 0.88, 0.67, 0.55, 0.74,
             0.82, 0.69,
@@ -510,9 +534,9 @@ fn default_telemetry() -> TelemetryState {
         net_down_label: "42.8 MB/s".to_string(),
         net_up_label: "6.4 MB/s".to_string(),
         net_total_label: "↓1.8G ↑240M".to_string(),
-        battery_pct: 84,
+        battery_pct: 100,
         battery_charging: true,
-        battery_status: "Charging".to_string(),
+        battery_status: "Full".to_string(),
     }
 }
 

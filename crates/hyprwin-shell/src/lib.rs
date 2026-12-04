@@ -13,7 +13,8 @@ pub use layout::{
     SceneMode, build_scene, build_scene_with_model, validate_components, validate_layout_bounds,
 };
 pub use paint::{
-    ComponentRegion, FontRole, IconKind, PaintCommand, PaintList, PanelRegion, TextAlign, UiRect,
+    ComponentRegion, FilletCorner, FontRole, IconKind, PaintCommand, PaintList, PanelRegion,
+    TextAlign, UiRect,
 };
 pub use raster::{FontSet, RasterError, rasterize_paint_list, render_to_png_file};
 pub use state::{

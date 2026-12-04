@@ -8,7 +8,7 @@ use hyprwin_core::{
     WindowId,
 };
 
-use crate::paint::{FontRole, IconKind, PaintCommand, PaintList, TextAlign, UiRect};
+use crate::paint::{FilletCorner, FontRole, IconKind, PaintCommand, PaintList, TextAlign, UiRect};
 use crate::state::{AppBadgeRole, ComponentId, DashboardTab, ShellModel};
 use crate::theme::{CaelestiaScheme, with_alpha};
 
@@ -327,7 +327,7 @@ fn draw_desktop_windows(
 fn draw_terminal_mock(list: &mut PaintList, scheme: &CaelestiaScheme, ui: UiRect) {
     // Subtle window badge
     list.push(PaintCommand::RoundedRect {
-        rect: UiRect::new(ui.x + 20.0, ui.y + 16.0, 118.0, 24.0),
+        rect: UiRect::new(ui.x + 20.0, ui.y + 16.0, 96.0, 24.0),
         radius: 12.0,
         squircle: false,
         fill: Some(scheme.surface_container),
@@ -336,12 +336,12 @@ fn draw_terminal_mock(list: &mut PaintList, scheme: &CaelestiaScheme, ui: UiRect
     list.push(PaintCommand::Text {
         x: ui.x + 20.0,
         y: ui.y + 21.0,
-        max_width: 118.0,
+        max_width: 96.0,
         size: 11.5,
         font: FontRole::UiBold,
         align: TextAlign::Center,
         color: scheme.primary,
-        text: "WezTerm".to_string(),
+        text: "kitty".to_string(),
     });
 
     let lines = [
@@ -349,15 +349,15 @@ fn draw_terminal_mock(list: &mut PaintList, scheme: &CaelestiaScheme, ui: UiRect
         (scheme.on_surface, "$ hyprwin --check-config"),
         (
             scheme.success,
-            "ok: 2 monitors (BOE 0x0A69 @ 0x0), 9 curves",
+            "ok: BOE 0x0A69 (2560x1440 @ 240Hz), 9 curves",
         ),
         (
             scheme.on_surface_variant,
-            "watchdog: CloakLedger armed  |  mimalloc",
+            "cpu: i9-12900H  |  gpu: RTX 3070 Ti Laptop",
         ),
         (
             scheme.secondary,
-            "daemon: 11.4 MB  shell: 38.2 MB  CPU: 0.04%",
+            "mem: 5.2 / 30.0 GiB  |  nvme: 571G / 1.9T (30%)",
         ),
         (
             scheme.primary,
@@ -452,7 +452,7 @@ fn draw_telemetry_mock(list: &mut PaintList, scheme: &CaelestiaScheme, ui: UiRec
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.info,
-        text: "NVIDIA RTX  ·  Direct3D 11 + DirectComposition".to_string(),
+        text: "NVIDIA RTX 3070 Ti Laptop  ·  Direct3D 11 + DirectComposition".to_string(),
     });
     list.push(PaintCommand::Text {
         x: ui.x + 24.0,
@@ -462,8 +462,12 @@ fn draw_telemetry_mock(list: &mut PaintList, scheme: &CaelestiaScheme, ui: UiRec
         font: FontRole::Mono,
         align: TextAlign::Left,
         color: scheme.on_surface_variant,
-        text: "Shell Mode: Winlogon\\Shell  |  G-Helper: Balanced  |  165 Hz".to_string(),
+        text: "BOE 0x0A69 2560x1440 @ 240 Hz  |  Winlogon\\Shell  |  ROG Balanced".to_string(),
     });
+}
+
+fn bezel_bg(scheme: &CaelestiaScheme) -> Rgba {
+    with_alpha(scheme.surface, 0xFB)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -478,7 +482,7 @@ fn draw_outer_frame_and_bar(
     wf: f32,
     hf: f32,
 ) {
-    let bar_bg = with_alpha(scheme.surface, 0xF4);
+    let bar_bg = bezel_bg(scheme);
     list.push(PaintCommand::RoundedRect {
         rect: UiRect::new(0.0, 0.0, bar_w, hf),
         radius: 0.0,
@@ -774,72 +778,90 @@ fn draw_top_dashboard(
     frame_pad: f32,
 ) {
     let (w, h) = match model.dashboard_tab {
-        DashboardTab::Dash | DashboardTab::Media => (684.0_f32, 236.0_f32),
+        DashboardTab::Dash => (
+            (work_w - 120.0).clamp(740.0, 860.0),
+            if hf < 860.0 { 324.0 } else { 360.0 },
+        ),
+        DashboardTab::Media => (
+            (work_w - 140.0).clamp(720.0, 840.0),
+            if hf < 860.0 { 296.0 } else { 326.0 },
+        ),
         DashboardTab::Performance | DashboardTab::Weather => (
-            (work_w - 140.0).clamp(684.0, 860.0),
-            if hf < 860.0 { 392.0 } else { 432.0 },
+            (work_w - 120.0).clamp(760.0, 880.0),
+            if hf < 860.0 { 378.0 } else { 446.0 },
         ),
     };
     let x = work_x + (work_w - w) * 0.5;
-    let y = frame_pad;
+    let y = 0.0_f32;
     let rect = UiRect::new(x, y, w, h);
     list.register_panel("top_dashboard", rect);
 
-    list.push(PaintCommand::DropShadow {
-        rect,
-        radius: 24.0,
-        spread: 20.0,
-        alpha: 0x90,
+    let bg = bezel_bg(scheme);
+    let radius = 22.0_f32;
+    // Square top flush into top bezel + rounded bottom corners + inverted concave fillets
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(x, 0.0, w, (h - radius).max(frame_pad)),
+        radius: 0.0,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
     list.push(PaintCommand::RoundedRect {
         rect,
-        radius: 24.0,
-        squircle: true,
-        fill: Some(with_alpha(scheme.surface_container_low, 0xED)),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x99), 1.0)),
+        radius,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
-    list.push(PaintCommand::SpecularRim {
-        rect,
-        radius: 24.0,
-        color: Rgba::new(0xFF, 0xFF, 0xFF, 0x22),
+    let fillet = 18.0_f32;
+    list.push(PaintCommand::ConcaveFillet {
+        x: x - fillet,
+        y: frame_pad,
+        r: fillet,
+        corner: FilletCorner::TopRight,
+        color: bg,
+    });
+    list.push(PaintCommand::ConcaveFillet {
+        x: x + w,
+        y: frame_pad,
+        r: fillet,
+        corner: FilletCorner::TopLeft,
+        color: bg,
     });
 
-    // Tab bar
+    // Authentic Caelestia `Tabs.qml`: full-width 4 columns, icon above text, primary underline bar
+    let tabs_x = x + 20.0;
+    let tabs_w = w - 40.0;
+    let col_w = tabs_w / (DashboardTab::ALL.len() as f32);
+    let tab_top = frame_pad + 4.0;
+    let tab_h = 46.0_f32;
+
     for (i, tab) in DashboardTab::ALL.iter().enumerate() {
-        let tx = x + 18.0 + (i as f32) * 124.0;
-        let tab_rect = UiRect::new(tx, y + 14.0, 114.0, 32.0);
+        let tx = tabs_x + (i as f32) * col_w;
+        let tab_rect = UiRect::new(tx, tab_top, col_w, tab_h);
         let active = *tab == model.dashboard_tab;
-        list.push(PaintCommand::RoundedRect {
-            rect: tab_rect,
-            radius: 16.0,
-            squircle: false,
-            fill: Some(if active {
-                scheme.primary_container
-            } else {
-                scheme.surface_container
-            }),
-            stroke: if active {
-                Some((with_alpha(scheme.primary, 0x77), 1.0))
-            } else {
-                None
-            },
+        let fg = if active {
+            scheme.primary
+        } else {
+            scheme.on_surface_variant
+        };
+        list.push(PaintCommand::VectorIcon {
+            kind: tab.icon(),
+            rect: UiRect::new(tx + col_w * 0.5 - 9.0, tab_top + 4.0, 18.0, 18.0),
+            color: fg,
         });
         list.push(PaintCommand::Text {
-            x: tab_rect.x,
-            y: tab_rect.y + 8.0,
-            max_width: tab_rect.w,
-            size: 13.0,
+            x: tx,
+            y: tab_top + 25.0,
+            max_width: col_w,
+            size: 12.5,
             font: if active {
                 FontRole::UiBold
             } else {
                 FontRole::UiRegular
             },
             align: TextAlign::Center,
-            color: if active {
-                scheme.on_primary_container
-            } else {
-                scheme.on_surface_variant
-            },
+            color: fg,
             text: tab.label().to_string(),
         });
         list.register_component(
@@ -848,86 +870,375 @@ fn draw_top_dashboard(
             tab_rect,
             true,
         );
+
+        if active {
+            let ind_w = (col_w * 0.48).clamp(72.0, 112.0);
+            list.push(PaintCommand::RoundedRect {
+                rect: UiRect::new(
+                    tx + (col_w - ind_w) * 0.5,
+                    tab_top + tab_h + 1.0,
+                    ind_w,
+                    3.0,
+                ),
+                radius: 1.5,
+                squircle: false,
+                fill: Some(scheme.primary),
+                stroke: None,
+            });
+        }
     }
 
+    let sep_y = tab_top + tab_h + 4.0;
+    list.push(PaintCommand::Line {
+        x1: tabs_x,
+        y1: sep_y,
+        x2: tabs_x + tabs_w,
+        y2: sep_y,
+        color: with_alpha(scheme.outline_variant, 0x88),
+        width: 1.0,
+    });
+
+    let body = UiRect::new(tabs_x, sep_y + 12.0, tabs_w, h - (sep_y + 12.0) - 16.0);
     match model.dashboard_tab {
-        DashboardTab::Dash => draw_dashboard_home_cards(list, scheme, model, x, y),
-        DashboardTab::Media => draw_dashboard_media_tab(list, scheme, model, x, y, w),
-        DashboardTab::Performance => draw_dashboard_perf_tab(list, scheme, model, x, y, w, h),
-        DashboardTab::Weather => draw_dashboard_weather_tab(list, scheme, model, x, y, w, h),
+        DashboardTab::Dash => draw_dashboard_home_cards(list, scheme, model, body),
+        DashboardTab::Media => draw_dashboard_media_tab(list, scheme, model, body),
+        DashboardTab::Performance => draw_dashboard_perf_tab(list, scheme, model, body),
+        DashboardTab::Weather => draw_dashboard_weather_tab(list, scheme, model, body),
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn draw_dashboard_home_cards(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
     model: &ShellModel,
-    x: f32,
-    y: f32,
+    body: UiRect,
 ) {
-    // Left Card: Date & Shell Telemetry
-    let c1 = UiRect::new(x + 18.0, y + 60.0, 200.0, 158.0);
-    list.register_component(ComponentId::DashboardClockCard, "top_dashboard", c1, false);
+    // Faithful 6x2 Bento matching `Dash.qml`:
+    // Top-left: SmallWeather + User | Bottom-left: DateTime + Calendar + Resources | Right: tall Media
+    let gap = 12.0_f32;
+    let media_w = 246.0_f32;
+    let left_w = body.w - media_w - gap;
+    let top_h = if body.h < 245.0 { 80.0_f32 } else { 92.0_f32 };
+    let bot_y = body.y + top_h + gap;
+    let bot_h = (body.h - top_h - gap).max(120.0);
+
+    // 1. SmallWeather pill card (`Dash.qml` top-left)
+    let weather_w = ((left_w - gap) * 0.40).round();
+    let weather_rect = UiRect::new(body.x, body.y, weather_w, top_h);
     list.push(PaintCommand::RoundedRect {
-        rect: c1,
-        radius: 18.0,
+        rect: weather_rect,
+        radius: 26.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
     });
-    list.push(PaintCommand::Text {
-        x: c1.x + 16.0,
-        y: c1.y + 18.0,
-        max_width: c1.w - 32.0,
-        size: 13.0,
-        font: FontRole::UiBold,
-        align: TextAlign::Left,
+    list.push(PaintCommand::VectorIcon {
+        kind: model.weather.icon,
+        rect: UiRect::new(
+            weather_rect.x + 22.0,
+            weather_rect.y + (weather_rect.h - 36.0) * 0.5,
+            36.0,
+            36.0,
+        ),
         color: scheme.secondary,
-        text: model.date_label.clone(),
     });
     list.push(PaintCommand::Text {
-        x: c1.x + 16.0,
-        y: c1.y + 42.0,
-        max_width: c1.w - 32.0,
-        size: 32.0,
+        x: weather_rect.x + 68.0,
+        y: weather_rect.y + (weather_rect.h * 0.5) - 24.0,
+        max_width: weather_rect.w - 82.0,
+        size: 22.0,
         font: FontRole::UiBold,
         align: TextAlign::Left,
-        color: scheme.on_surface,
-        text: format!("{}:{}", model.clock_hour, model.clock_minute),
+        color: scheme.primary,
+        text: format!("{}°C", model.weather.temp_c),
     });
     list.push(PaintCommand::Text {
-        x: c1.x + 16.0,
-        y: c1.y + 94.0,
-        max_width: c1.w - 32.0,
-        size: 12.0,
+        x: weather_rect.x + 68.0,
+        y: weather_rect.y + (weather_rect.h * 0.5) + 4.0,
+        max_width: weather_rect.w - 80.0,
+        size: 11.0,
         font: FontRole::UiRegular,
         align: TextAlign::Left,
         color: scheme.on_surface_variant,
-        text: model.shell_status.clone(),
+        text: model.weather.description.clone(),
+    });
+
+    // 2. User card (`User.qml`: avatar pill + username + OS/uptime + CPU tag)
+    let user_rect = UiRect::new(
+        body.x + weather_w + gap,
+        body.y,
+        left_w - weather_w - gap,
+        top_h,
+    );
+    list.push(PaintCommand::RoundedRect {
+        rect: user_rect,
+        radius: 22.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    let av_size = (user_rect.h - 24.0).clamp(48.0, 64.0);
+    let av_x = user_rect.x + 16.0;
+    let av_y = user_rect.y + (user_rect.h - av_size) * 0.5;
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(av_x, av_y, av_size, av_size),
+        radius: av_size * 0.5,
+        squircle: true,
+        fill: Some(scheme.primary_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::UserPerson,
+        rect: UiRect::new(
+            av_x + (av_size - 26.0) * 0.5,
+            av_y + (av_size - 26.0) * 0.5,
+            26.0,
+            26.0,
+        ),
+        color: scheme.on_primary_container,
+    });
+    let tx = av_x + av_size + 14.0;
+    list.push(PaintCommand::Text {
+        x: tx,
+        y: user_rect.y + 18.0,
+        max_width: user_rect.w - (tx - user_rect.x) - 14.0,
+        size: 15.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: model.username.clone(),
     });
     list.push(PaintCommand::Text {
-        x: c1.x + 16.0,
-        y: c1.y + 120.0,
-        max_width: c1.w - 28.0,
-        size: 11.0,
+        x: tx,
+        y: user_rect.y + 40.0,
+        max_width: user_rect.w - (tx - user_rect.x) - 14.0,
+        size: 11.5,
+        font: FontRole::UiRegular,
+        align: TextAlign::Left,
+        color: scheme.on_surface_variant,
+        text: format!("HyprWin  ·  {}", model.uptime_label),
+    });
+    list.push(PaintCommand::Text {
+        x: tx,
+        y: user_rect.y + 60.0,
+        max_width: user_rect.w - (tx - user_rect.x) - 14.0,
+        size: 10.5,
         font: FontRole::Mono,
         align: TextAlign::Left,
-        color: scheme.success,
+        color: scheme.secondary,
         text: model.rss_status.clone(),
     });
 
-    // Middle Card: Media Player with vibrant gradient album art & scrub bar
-    let c2 = UiRect::new(c1.x + c1.w + 14.0, y + 60.0, 214.0, 158.0);
+    // 3. DateTime vertical card (`DateTime.qml`: HH / ••• / MM)
+    let dt_w = 92.0_f32;
+    let res_w = 92.0_f32;
+    let cal_w = left_w - dt_w - res_w - gap * 2.0;
+
+    let dt_rect = UiRect::new(body.x, bot_y, dt_w, bot_h);
+    list.register_component(
+        ComponentId::DashboardClockCard,
+        "top_dashboard",
+        dt_rect,
+        false,
+    );
     list.push(PaintCommand::RoundedRect {
-        rect: c2,
+        rect: dt_rect,
         radius: 18.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
     });
+    let mid_y = dt_rect.y + dt_rect.h * 0.5;
+    list.push(PaintCommand::Text {
+        x: dt_rect.x,
+        y: mid_y - 42.0,
+        max_width: dt_rect.w,
+        size: 26.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.secondary,
+        text: model.clock_hour.clone(),
+    });
+    list.push(PaintCommand::Text {
+        x: dt_rect.x,
+        y: mid_y - 10.0,
+        max_width: dt_rect.w,
+        size: 13.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.primary,
+        text: "•••".to_string(),
+    });
+    list.push(PaintCommand::Text {
+        x: dt_rect.x,
+        y: mid_y + 12.0,
+        max_width: dt_rect.w,
+        size: 26.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.secondary,
+        text: model.clock_minute.clone(),
+    });
+
+    // 4. Calendar card (`Calendar.qml`: Month header, weekday headers, current day circle)
+    let cal_rect = UiRect::new(dt_rect.x + dt_w + gap, bot_y, cal_w, bot_h);
+    list.push(PaintCommand::RoundedRect {
+        rect: cal_rect,
+        radius: 22.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::Text {
+        x: cal_rect.x + 14.0,
+        y: cal_rect.y + 11.0,
+        max_width: cal_rect.w - 28.0,
+        size: 12.5,
+        font: FontRole::UiBold,
+        align: TextAlign::Center,
+        color: scheme.primary,
+        text: "December 2026".to_string(),
+    });
+    let days_hdr = ["M", "T", "W", "T", "F", "S", "S"];
+    let cell_w = (cal_rect.w - 24.0) / 7.0;
+    for (col, d) in days_hdr.iter().enumerate() {
+        list.push(PaintCommand::Text {
+            x: cal_rect.x + 12.0 + (col as f32) * cell_w,
+            y: cal_rect.y + 32.0,
+            max_width: cell_w,
+            size: 10.5,
+            font: FontRole::UiBold,
+            align: TextAlign::Center,
+            color: scheme.on_surface_variant,
+            text: (*d).to_string(),
+        });
+    }
+    let cal_rows: [[u8; 7]; 5] = [
+        [30, 1, 2, 3, 4, 5, 6],
+        [7, 8, 9, 10, 11, 12, 13],
+        [14, 15, 16, 17, 18, 19, 20],
+        [21, 22, 23, 24, 25, 26, 27],
+        [28, 29, 30, 31, 1, 2, 3],
+    ];
+    let row_step = ((cal_rect.h - 54.0) / 5.0).clamp(16.0, 22.0);
+    for (r_idx, week) in cal_rows.iter().enumerate() {
+        let ry = cal_rect.y + 50.0 + (r_idx as f32) * row_step;
+        for (c_idx, &day) in week.iter().enumerate() {
+            let cx = cal_rect.x + 12.0 + (c_idx as f32) * cell_w;
+            let is_today = r_idx == 0 && day == 4;
+            let dimmed = (r_idx == 0 && day == 30) || (r_idx == 4 && day < 10);
+            if is_today {
+                list.push(PaintCommand::Circle {
+                    cx: cx + cell_w * 0.5,
+                    cy: ry + 7.5,
+                    r: 9.5,
+                    fill: Some(scheme.primary),
+                    stroke: None,
+                });
+            }
+            list.push(PaintCommand::Text {
+                x: cx,
+                y: ry,
+                max_width: cell_w,
+                size: 10.5,
+                font: if is_today {
+                    FontRole::UiBold
+                } else {
+                    FontRole::UiRegular
+                },
+                align: TextAlign::Center,
+                color: if is_today {
+                    scheme.on_primary
+                } else if dimmed {
+                    with_alpha(scheme.on_surface_variant, 0x55)
+                } else {
+                    scheme.on_surface
+                },
+                text: day.to_string(),
+            });
+        }
+    }
+
+    // 5. Resources vertical card (`Resources.qml`: 3 circular Arc rings for CPU, Memory, Storage)
+    let res_rect = UiRect::new(cal_rect.x + cal_w + gap, bot_y, res_w, bot_h);
+    list.register_component(
+        ComponentId::DashboardTelemetryCard,
+        "top_dashboard",
+        res_rect,
+        false,
+    );
+    list.push(PaintCommand::RoundedRect {
+        rect: res_rect,
+        radius: 18.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    let ring_step = (res_rect.h - 16.0) / 3.0;
+    let ring_r = (ring_step * 0.36).clamp(13.0, 18.0);
+    let mini_rings = [
+        (
+            IconKind::CpuChip,
+            (f32::from(model.telemetry.cpu_pct) / 100.0).clamp(0.0, 1.0),
+            scheme.primary,
+        ),
+        (
+            IconKind::MemoryRam,
+            model.telemetry.ram_frac.clamp(0.0, 1.0),
+            scheme.tertiary,
+        ),
+        (
+            IconKind::HardDrive,
+            (f32::from(model.telemetry.storage_pct) / 100.0).clamp(0.0, 1.0),
+            scheme.secondary,
+        ),
+    ];
+    let rcx = res_rect.x + res_rect.w * 0.5;
+    for (idx, (icon, frac, col)) in mini_rings.iter().enumerate() {
+        let rcy = res_rect.y + 8.0 + ring_step * (idx as f32 + 0.5);
+        list.push(PaintCommand::Arc {
+            cx: rcx,
+            cy: rcy,
+            r: ring_r,
+            start_deg: 0.0,
+            sweep_deg: 360.0,
+            stroke_width: 3.4,
+            color: scheme.surface_container_highest,
+        });
+        if *frac > 0.01 {
+            list.push(PaintCommand::Arc {
+                cx: rcx,
+                cy: rcy,
+                r: ring_r,
+                start_deg: -90.0,
+                sweep_deg: 360.0 * (*frac),
+                stroke_width: 3.6,
+                color: *col,
+            });
+        }
+        list.push(PaintCommand::VectorIcon {
+            kind: *icon,
+            rect: UiRect::new(rcx - 7.5, rcy - 7.5, 15.0, 15.0),
+            color: *col,
+        });
+    }
+
+    // 6. Right tall Media card (`dash/Media.qml`)
+    let media_rect = UiRect::new(body.x + left_w + gap, body.y, media_w, body.h);
+    list.push(PaintCommand::RoundedRect {
+        rect: media_rect,
+        radius: 30.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    let art_sz = if media_rect.h < 245.0 { 66.0 } else { 84.0 };
+    let art_x = media_rect.x + (media_rect.w - art_sz) * 0.5;
+    let art_y = media_rect.y + 18.0;
     list.push(PaintCommand::GradientRect {
-        rect: UiRect::new(c2.x + 14.0, c2.y + 16.0, 44.0, 44.0),
-        radius: 12.0,
+        rect: UiRect::new(art_x, art_y, art_sz, art_sz),
+        radius: art_sz * 0.5,
         squircle: true,
         start: scheme.info,
         end: scheme.tertiary,
@@ -935,7 +1246,12 @@ fn draw_dashboard_home_cards(
     });
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::Music,
-        rect: UiRect::new(c2.x + 25.0, c2.y + 27.0, 22.0, 22.0),
+        rect: UiRect::new(
+            art_x + (art_sz - 28.0) * 0.5,
+            art_y + (art_sz - 28.0) * 0.5,
+            28.0,
+            28.0,
+        ),
         color: scheme.on_primary,
     });
     let (track_title, track_source) = model
@@ -943,29 +1259,31 @@ fn draw_dashboard_home_cards(
         .current_track()
         .map_or(("No Media", "-"), |t| (t.title.as_str(), t.source.as_str()));
     list.push(PaintCommand::Text {
-        x: c2.x + 68.0,
-        y: c2.y + 19.0,
-        max_width: c2.w - 82.0,
-        size: 14.0,
+        x: media_rect.x + 14.0,
+        y: art_y + art_sz + 14.0,
+        max_width: media_rect.w - 28.0,
+        size: 14.5,
         font: FontRole::UiBold,
-        align: TextAlign::Left,
+        align: TextAlign::Center,
         color: scheme.on_surface,
         text: track_title.to_string(),
     });
     list.push(PaintCommand::Text {
-        x: c2.x + 68.0,
-        y: c2.y + 40.0,
-        max_width: c2.w - 82.0,
-        size: 12.0,
+        x: media_rect.x + 14.0,
+        y: art_y + art_sz + 35.0,
+        max_width: media_rect.w - 28.0,
+        size: 11.5,
         font: FontRole::UiRegular,
-        align: TextAlign::Left,
-        color: scheme.success,
+        align: TextAlign::Center,
+        color: scheme.secondary,
         text: track_source.to_string(),
     });
-    let track_w = c2.w - 28.0;
+
+    let track_w = media_rect.w - 36.0;
+    let scrub_y = media_rect.y + media_rect.h - 70.0;
     let progress = model.media.progress.clamp(0.0, 1.0);
     list.push(PaintCommand::RoundedRect {
-        rect: UiRect::new(c2.x + 14.0, c2.y + 82.0, track_w, 6.0),
+        rect: UiRect::new(media_rect.x + 18.0, scrub_y, track_w, 6.0),
         radius: 3.0,
         squircle: false,
         fill: Some(scheme.surface_container_highest),
@@ -973,7 +1291,7 @@ fn draw_dashboard_home_cards(
     });
     if progress > 0.01 {
         list.push(PaintCommand::GradientRect {
-            rect: UiRect::new(c2.x + 14.0, c2.y + 82.0, track_w * progress, 6.0),
+            rect: UiRect::new(media_rect.x + 18.0, scrub_y, track_w * progress, 6.0),
             radius: 3.0,
             squircle: false,
             start: scheme.primary,
@@ -984,25 +1302,26 @@ fn draw_dashboard_home_cards(
     list.register_component(
         ComponentId::DashboardMediaScrub,
         "top_dashboard",
-        UiRect::new(c2.x + 14.0, c2.y + 74.0, track_w, 22.0),
+        UiRect::new(media_rect.x + 18.0, scrub_y - 8.0, track_w, 22.0),
         true,
     );
 
-    let btn_cx = c2.x + c2.w * 0.5;
+    let btn_cx = media_rect.x + media_rect.w * 0.5;
+    let btn_y = media_rect.y + media_rect.h - 32.0;
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::Prev,
-        rect: UiRect::new(btn_cx - 48.0, c2.y + 108.0, 20.0, 20.0),
+        rect: UiRect::new(btn_cx - 50.0, btn_y - 10.0, 20.0, 20.0),
         color: scheme.on_surface_variant,
     });
     list.register_component(
         ComponentId::DashboardMediaPrev,
         "top_dashboard",
-        UiRect::new(btn_cx - 58.0, c2.y + 100.0, 34.0, 36.0),
+        UiRect::new(btn_cx - 60.0, btn_y - 16.0, 36.0, 34.0),
         true,
     );
     list.push(PaintCommand::Circle {
         cx: btn_cx,
-        cy: c2.y + 118.0,
+        cy: btn_y,
         r: 18.0,
         fill: Some(scheme.primary),
         stroke: None,
@@ -1013,107 +1332,102 @@ fn draw_dashboard_home_cards(
         } else {
             IconKind::Play
         },
-        rect: UiRect::new(btn_cx - 9.0, c2.y + 109.0, 18.0, 18.0),
+        rect: UiRect::new(btn_cx - 9.0, btn_y - 9.0, 18.0, 18.0),
         color: scheme.on_primary,
     });
     list.register_component(
         ComponentId::DashboardMediaPlayPause,
         "top_dashboard",
-        UiRect::new(btn_cx - 18.0, c2.y + 100.0, 36.0, 36.0),
+        UiRect::new(btn_cx - 18.0, btn_y - 16.0, 36.0, 34.0),
         true,
     );
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::Next,
-        rect: UiRect::new(btn_cx + 28.0, c2.y + 108.0, 20.0, 20.0),
+        rect: UiRect::new(btn_cx + 30.0, btn_y - 10.0, 20.0, 20.0),
         color: scheme.on_surface_variant,
     });
     list.register_component(
         ComponentId::DashboardMediaNext,
         "top_dashboard",
-        UiRect::new(btn_cx + 24.0, c2.y + 100.0, 34.0, 36.0),
+        UiRect::new(btn_cx + 24.0, btn_y - 16.0, 36.0, 34.0),
         true,
     );
-
-    // Right Card: Distinct Color-Coded Resource Gauges
-    let c3 = UiRect::new(c2.x + c2.w + 14.0, y + 60.0, 206.0, 158.0);
-    list.register_component(
-        ComponentId::DashboardTelemetryCard,
-        "top_dashboard",
-        c3,
-        false,
-    );
-    list.push(PaintCommand::RoundedRect {
-        rect: c3,
-        radius: 18.0,
-        squircle: true,
-        fill: Some(scheme.surface_container),
-        stroke: None,
-    });
-    let cpu_frac = (f32::from(model.telemetry.cpu_pct) / 100.0).clamp(0.0, 1.0);
-    let gpu_frac = (f32::from(model.telemetry.gpu_pct) / 100.0).clamp(0.0, 1.0);
-    let ram_frac = model.telemetry.ram_frac.clamp(0.0, 1.0);
-    let cpu_label = format!("{}%", model.telemetry.cpu_pct);
-    let gpu_label = format!("{}%", model.telemetry.gpu_pct);
-    let ram_label = format!("{} MB", model.telemetry.ram_mb);
-    let meters = [
-        ("CPU", cpu_frac, cpu_label.as_str(), scheme.primary),
-        ("RTX GPU", gpu_frac, gpu_label.as_str(), scheme.secondary),
-        ("RAM", ram_frac, ram_label.as_str(), scheme.success),
-    ];
-    for (i, (name, frac, val, col)) in meters.iter().enumerate() {
-        let my = c3.y + 18.0 + (i as f32) * 44.0;
-        list.push(PaintCommand::Text {
-            x: c3.x + 14.0,
-            y: my,
-            max_width: 100.0,
-            size: 12.5,
-            font: FontRole::UiBold,
-            align: TextAlign::Left,
-            color: scheme.on_surface,
-            text: (*name).to_string(),
-        });
-        list.push(PaintCommand::Text {
-            x: c3.x + 90.0,
-            y: my,
-            max_width: c3.w - 104.0,
-            size: 12.0,
-            font: FontRole::Mono,
-            align: TextAlign::Right,
-            color: *col,
-            text: (*val).to_string(),
-        });
-        list.push(PaintCommand::RoundedRect {
-            rect: UiRect::new(c3.x + 14.0, my + 21.0, c3.w - 28.0, 7.0),
-            radius: 3.5,
-            squircle: false,
-            fill: Some(scheme.surface_container_highest),
-            stroke: None,
-        });
-        if *frac > 0.01 {
-            list.push(PaintCommand::RoundedRect {
-                rect: UiRect::new(c3.x + 14.0, my + 21.0, (c3.w - 28.0) * (*frac), 7.0),
-                radius: 3.5,
-                squircle: false,
-                fill: Some(*col),
-                stroke: None,
-            });
-        }
-    }
 }
 
 fn draw_dashboard_media_tab(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
     model: &ShellModel,
-    x: f32,
-    y: f32,
-    w: f32,
+    body: UiRect,
 ) {
-    let body = UiRect::new(x + 18.0, y + 60.0, w - 36.0, 158.0);
+    // 3-column layout matching `Media.qml`: CoverVisualiser | Details & Controls | LyricsAndSelector
     list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
+    let gap = 14.0_f32;
+    let side_w = ((body.w - gap * 2.0) * 0.29).round();
+    let mid_w = body.w - side_w * 2.0 - gap * 2.0;
+
+    // 1. Left CoverVisualiser card
+    let cover_card = UiRect::new(body.x, body.y, side_w, body.h);
     list.push(PaintCommand::RoundedRect {
-        rect: body,
-        radius: 18.0,
+        rect: cover_card,
+        radius: 24.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    let art_sz = (cover_card.w - 36.0).min(cover_card.h - 46.0).max(80.0);
+    list.push(PaintCommand::GradientRect {
+        rect: UiRect::new(
+            cover_card.x + (cover_card.w - art_sz) * 0.5,
+            cover_card.y + 16.0,
+            art_sz,
+            art_sz,
+        ),
+        radius: 20.0,
+        squircle: true,
+        start: scheme.info,
+        end: scheme.tertiary,
+        horizontal: false,
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Music,
+        rect: UiRect::new(
+            cover_card.x + cover_card.w * 0.5 - 18.0,
+            cover_card.y + 16.0 + art_sz * 0.5 - 18.0,
+            36.0,
+            36.0,
+        ),
+        color: scheme.on_primary,
+    });
+    // Cava visualizer bars at bottom of CoverVisualiser
+    let bar_heights = [0.42_f32, 0.78, 0.56, 0.94, 0.68, 0.86, 0.48, 0.74, 0.36];
+    let bars_w = art_sz;
+    let b_step = bars_w / (bar_heights.len() as f32);
+    for (i, &bh) in bar_heights.iter().enumerate() {
+        let h_px = bh * 18.0;
+        list.push(PaintCommand::RoundedRect {
+            rect: UiRect::new(
+                cover_card.x + (cover_card.w - bars_w) * 0.5 + (i as f32) * b_step + 2.0,
+                cover_card.y + cover_card.h - 14.0 - h_px,
+                (b_step - 4.0).max(4.0),
+                h_px,
+            ),
+            radius: 2.0,
+            squircle: false,
+            fill: Some(if i % 2 == 0 {
+                scheme.primary
+            } else {
+                scheme.secondary
+            }),
+            stroke: None,
+        });
+    }
+
+    // 2. Center Details & Controls
+    let mid_card = UiRect::new(cover_card.x + side_w + gap, body.y, mid_w, body.h);
+    list.push(PaintCommand::RoundedRect {
+        rect: mid_card,
+        radius: 24.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
@@ -1121,37 +1435,29 @@ fn draw_dashboard_media_tab(
     let (title, source) = model
         .media
         .current_track()
-        .map_or(("No Active Track", "Idle"), |t| {
+        .map_or(("Nothing playing", "Idle"), |t| {
             (t.title.as_str(), t.source.as_str())
         });
-    list.push(PaintCommand::GradientRect {
-        rect: UiRect::new(body.x + 18.0, body.y + 22.0, 114.0, 114.0),
-        radius: 16.0,
-        squircle: true,
-        start: scheme.info,
-        end: scheme.tertiary,
-        horizontal: false,
-    });
     list.push(PaintCommand::Text {
-        x: body.x + 150.0,
-        y: body.y + 26.0,
-        max_width: body.w - 170.0,
+        x: mid_card.x + 18.0,
+        y: mid_card.y + 26.0,
+        max_width: mid_card.w - 36.0,
         size: 18.0,
         font: FontRole::UiBold,
-        align: TextAlign::Left,
+        align: TextAlign::Center,
         color: scheme.on_surface,
-        text: format!("Now Playing · {title}"),
+        text: title.to_string(),
     });
     list.push(PaintCommand::Text {
-        x: body.x + 150.0,
-        y: body.y + 56.0,
-        max_width: body.w - 170.0,
-        size: 13.0,
+        x: mid_card.x + 18.0,
+        y: mid_card.y + 54.0,
+        max_width: mid_card.w - 36.0,
+        size: 12.5,
         font: FontRole::UiRegular,
-        align: TextAlign::Left,
-        color: scheme.success,
+        align: TextAlign::Center,
+        color: scheme.secondary,
         text: format!(
-            "{source} · {}",
+            "{source}  ·  {}",
             if model.media.playing {
                 "Playing"
             } else {
@@ -1159,33 +1465,134 @@ fn draw_dashboard_media_tab(
             }
         ),
     });
-    list.push(PaintCommand::Text {
-        x: body.x + 150.0,
-        y: body.y + 90.0,
-        max_width: body.w - 170.0,
-        size: 12.0,
-        font: FontRole::Mono,
-        align: TextAlign::Left,
-        color: scheme.on_surface_variant,
-        text: format!(
-            "Queue: {} tracks · Position {:.0}%",
-            model.media.tracks.len(),
-            model.media.progress * 100.0
-        ),
+
+    let scrub_w = mid_card.w - 40.0;
+    let scrub_y = mid_card.y + mid_card.h - 86.0;
+    let progress = model.media.progress.clamp(0.0, 1.0);
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(mid_card.x + 20.0, scrub_y, scrub_w, 7.0),
+        radius: 3.5,
+        squircle: false,
+        fill: Some(scheme.surface_container_highest),
+        stroke: None,
     });
+    if progress > 0.01 {
+        list.push(PaintCommand::GradientRect {
+            rect: UiRect::new(mid_card.x + 20.0, scrub_y, scrub_w * progress, 7.0),
+            radius: 3.5,
+            squircle: false,
+            start: scheme.primary,
+            end: scheme.secondary,
+            horizontal: true,
+        });
+    }
+    list.register_component(
+        ComponentId::DashboardMediaScrub,
+        "top_dashboard",
+        UiRect::new(mid_card.x + 20.0, scrub_y - 8.0, scrub_w, 22.0),
+        true,
+    );
+
+    let btn_cx = mid_card.x + mid_card.w * 0.5;
+    let btn_y = mid_card.y + mid_card.h - 42.0;
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Prev,
+        rect: UiRect::new(btn_cx - 56.0, btn_y - 10.0, 20.0, 20.0),
+        color: scheme.on_surface_variant,
+    });
+    list.register_component(
+        ComponentId::DashboardMediaPrev,
+        "top_dashboard",
+        UiRect::new(btn_cx - 66.0, btn_y - 18.0, 38.0, 36.0),
+        true,
+    );
+    list.push(PaintCommand::Circle {
+        cx: btn_cx,
+        cy: btn_y,
+        r: 20.0,
+        fill: Some(scheme.primary),
+        stroke: None,
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: if model.media.playing {
+            IconKind::Pause
+        } else {
+            IconKind::Play
+        },
+        rect: UiRect::new(btn_cx - 9.0, btn_y - 9.0, 18.0, 18.0),
+        color: scheme.on_primary,
+    });
+    list.register_component(
+        ComponentId::DashboardMediaPlayPause,
+        "top_dashboard",
+        UiRect::new(btn_cx - 20.0, btn_y - 18.0, 40.0, 36.0),
+        true,
+    );
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Next,
+        rect: UiRect::new(btn_cx + 36.0, btn_y - 10.0, 20.0, 20.0),
+        color: scheme.on_surface_variant,
+    });
+    list.register_component(
+        ComponentId::DashboardMediaNext,
+        "top_dashboard",
+        UiRect::new(btn_cx + 28.0, btn_y - 18.0, 38.0, 36.0),
+        true,
+    );
+
+    // 3. Right LyricsAndSelector card
+    let lyr_card = UiRect::new(mid_card.x + mid_w + gap, body.y, side_w, body.h);
+    list.push(PaintCommand::RoundedRect {
+        rect: lyr_card,
+        radius: 24.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::Text {
+        x: lyr_card.x + 14.0,
+        y: lyr_card.y + 18.0,
+        max_width: lyr_card.w - 28.0,
+        size: 12.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.primary,
+        text: "Queue & Lyrics".to_string(),
+    });
+    let lyrics = [
+        ("Drift over midnight lakes", false),
+        ("Lights shimmer on the bay", true),
+        ("Hold steady through the cold", false),
+        ("Waiting for daybreak", false),
+    ];
+    for (idx, (line, active_line)) in lyrics.iter().enumerate() {
+        list.push(PaintCommand::Text {
+            x: lyr_card.x + 14.0,
+            y: lyr_card.y + 52.0 + (idx as f32) * 32.0,
+            max_width: lyr_card.w - 28.0,
+            size: if *active_line { 12.5 } else { 11.0 },
+            font: if *active_line {
+                FontRole::UiBold
+            } else {
+                FontRole::UiRegular
+            },
+            align: TextAlign::Left,
+            color: if *active_line {
+                scheme.on_surface
+            } else {
+                scheme.on_surface_variant
+            },
+            text: (*line).to_string(),
+        });
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_dashboard_perf_tab(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
     model: &ShellModel,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+    body: UiRect,
 ) {
-    let body = UiRect::new(x + 18.0, y + 58.0, w - 36.0, h - 74.0);
     list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
 
     let gap = 12.0_f32;
@@ -1255,10 +1662,10 @@ fn draw_perf_hero_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 20.0,
+        radius: 22.0,
         squircle: true,
         fill: Some(scheme.surface_container),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+        stroke: None,
     });
 
     // Circular progress ring + inner icon
@@ -1399,10 +1806,10 @@ fn draw_perf_storage_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 20.0,
+        radius: 22.0,
         squircle: true,
         fill: Some(scheme.surface_container),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+        stroke: None,
     });
 
     let gcx = card.x + 52.0;
@@ -1525,10 +1932,10 @@ fn draw_perf_network_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 20.0,
+        radius: 22.0,
         squircle: true,
         fill: Some(scheme.surface_container),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+        stroke: None,
     });
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::SwapVert,
@@ -1625,10 +2032,10 @@ fn draw_perf_memory_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 20.0,
+        radius: 22.0,
         squircle: true,
         fill: Some(scheme.surface_container),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+        stroke: None,
     });
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::MemoryRam,
@@ -1804,17 +2211,12 @@ fn draw_perf_battery_tank(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_dashboard_weather_tab(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
     model: &ShellModel,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+    body: UiRect,
 ) {
-    let body = UiRect::new(x + 18.0, y + 58.0, w - 36.0, h - 74.0);
     list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
 
     let weather = &model.weather;
@@ -1888,22 +2290,14 @@ fn draw_dashboard_weather_tab(
         });
     }
 
-    // 2. Hero current temperature pill
+    // 2. Hero current temperature pill (`WeatherTab.qml`: radius 32, surfaceContainer)
     let hero = UiRect::new(body.x, body.y + 46.0, body.w, hero_h);
-    list.push(PaintCommand::GradientRect {
-        rect: hero,
-        radius: 28.0,
-        squircle: true,
-        start: scheme.surface_container,
-        end: scheme.surface_container_high,
-        horizontal: true,
-    });
     list.push(PaintCommand::RoundedRect {
         rect: hero,
-        radius: 28.0,
+        radius: 32.0,
         squircle: true,
-        fill: None,
-        stroke: Some((with_alpha(scheme.outline_variant, 0x55), 1.0)),
+        fill: Some(scheme.surface_container),
+        stroke: None,
     });
     let center_x = hero.x + hero.w * 0.5;
     list.push(PaintCommand::VectorIcon {
@@ -1959,10 +2353,10 @@ fn draw_dashboard_weather_tab(
         let dcard = UiRect::new(dx, det_y, det_w, det_h);
         list.push(PaintCommand::RoundedRect {
             rect: dcard,
-            radius: 16.0,
+            radius: 18.0,
             squircle: true,
             fill: Some(scheme.surface_container),
-            stroke: Some((with_alpha(scheme.outline_variant, 0x44), 1.0)),
+            stroke: None,
         });
         let group_x = dcard.x + (dcard.w - 102.0) * 0.5;
         list.push(PaintCommand::VectorIcon {
@@ -2016,23 +2410,21 @@ fn draw_dashboard_weather_tab(
         let fcard = UiRect::new(fx, fc_y, fc_w, fc_h);
         list.push(PaintCommand::RoundedRect {
             rect: fcard,
-            radius: 16.0,
+            radius: 18.0,
             squircle: true,
             fill: Some(scheme.surface_container),
-            stroke: Some((
-                if i == 0 {
-                    with_alpha(scheme.primary, 0x88)
-                } else {
-                    with_alpha(scheme.outline_variant, 0x44)
-                },
-                1.0,
-            )),
+            stroke: if i == 0 {
+                Some((with_alpha(scheme.primary, 0x66), 1.0))
+            } else {
+                None
+            },
         });
+        let compact_card = fcard.h < 92.0;
         list.push(PaintCommand::Text {
             x: fcard.x + 4.0,
-            y: fcard.y + 8.0,
+            y: fcard.y + if compact_card { 6.0 } else { 8.0 },
             max_width: fcard.w - 8.0,
-            size: 12.5,
+            size: if compact_card { 11.5 } else { 12.5 },
             font: FontRole::UiBold,
             align: TextAlign::Center,
             color: scheme.primary,
@@ -2040,9 +2432,9 @@ fn draw_dashboard_weather_tab(
         });
         list.push(PaintCommand::Text {
             x: fcard.x + 4.0,
-            y: fcard.y + 25.0,
+            y: fcard.y + if compact_card { 20.0 } else { 25.0 },
             max_width: fcard.w - 8.0,
-            size: 10.5,
+            size: if compact_card { 9.5 } else { 10.5 },
             font: FontRole::UiRegular,
             align: TextAlign::Center,
             color: scheme.on_surface_variant,
@@ -2054,17 +2446,27 @@ fn draw_dashboard_weather_tab(
             IconKind::Cloud => scheme.secondary,
             _ => scheme.primary,
         };
-        let icon_y = fcard.y + (fcard.h * 0.5) - 9.0;
+        let icon_sz = if compact_card { 18.0 } else { 24.0 };
+        let icon_y = if compact_card {
+            fcard.y + 34.0
+        } else {
+            fcard.y + (fcard.h * 0.5) - 9.0
+        };
         list.push(PaintCommand::VectorIcon {
             kind: day.icon,
-            rect: UiRect::new(fcard.x + fcard.w * 0.5 - 12.0, icon_y, 24.0, 24.0),
+            rect: UiRect::new(
+                fcard.x + (fcard.w - icon_sz) * 0.5,
+                icon_y,
+                icon_sz,
+                icon_sz,
+            ),
             color: icon_col,
         });
         list.push(PaintCommand::Text {
             x: fcard.x + 4.0,
-            y: fcard.y + fcard.h - 22.0,
+            y: fcard.y + fcard.h - if compact_card { 18.0 } else { 22.0 },
             max_width: fcard.w - 8.0,
-            size: 11.5,
+            size: if compact_card { 10.5 } else { 11.5 },
             font: FontRole::UiBold,
             align: TextAlign::Center,
             color: scheme.tertiary,
@@ -2082,45 +2484,66 @@ fn draw_right_osd(
     frame_pad: f32,
     utilities_top_y: Option<f32>,
 ) {
-    let w = 54.0_f32;
-    let h = 210.0_f32;
-    let x = wf - frame_pad - w - 12.0;
-    let preferred_y = (hf - h) * 0.44;
+    let w = 60.0_f32;
+    let h = 204.0_f32;
+    let x = wf - w;
+    let preferred_y = (hf - h) * 0.42;
     let y = match utilities_top_y {
-        Some(uy) => preferred_y.min((uy - 12.0 - h).max(frame_pad)),
-        None => preferred_y.max(frame_pad),
+        Some(uy) => preferred_y.min((uy - 20.0 - h).max(frame_pad + 18.0)),
+        None => preferred_y.max(frame_pad + 18.0),
     };
     let rect = UiRect::new(x, y, w, h);
     list.register_panel("osd", rect);
     list.register_component(ComponentId::OsdVolumePill, "osd", rect, true);
 
-    list.push(PaintCommand::DropShadow {
-        rect,
-        radius: 26.0,
-        spread: 14.0,
-        alpha: 0x85,
+    let bg = bezel_bg(scheme);
+    let radius = 24.0_f32;
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(x + radius, y, w - radius, h),
+        radius: 0.0,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
     list.push(PaintCommand::RoundedRect {
         rect,
-        radius: 26.0,
+        radius,
         squircle: false,
-        fill: Some(with_alpha(scheme.surface_container_low, 0xEE)),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x99), 1.0)),
+        fill: Some(bg),
+        stroke: None,
     });
+    let fillet = 16.0_f32;
+    list.push(PaintCommand::ConcaveFillet {
+        x: wf - frame_pad - fillet,
+        y: y - fillet,
+        r: fillet,
+        corner: FilletCorner::BottomRight,
+        color: bg,
+    });
+    list.push(PaintCommand::ConcaveFillet {
+        x: wf - frame_pad - fillet,
+        y: y + h,
+        r: fillet,
+        corner: FilletCorner::TopRight,
+        color: bg,
+    });
+
+    let inner_x = x + 4.0;
+    let inner_w = w - frame_pad - 4.0;
     list.push(PaintCommand::VectorIcon {
         kind: if model.audio_muted {
             IconKind::VolumeMuted
         } else {
             IconKind::Volume
         },
-        rect: UiRect::new(x + 17.0, y + 16.0, 20.0, 20.0),
+        rect: UiRect::new(inner_x + (inner_w - 20.0) * 0.5, y + 16.0, 20.0, 20.0),
         color: if model.audio_muted {
             scheme.error
         } else {
             scheme.secondary
         },
     });
-    let track = UiRect::new(x + 21.0, y + 48.0, 12.0, 118.0);
+    let track = UiRect::new(inner_x + (inner_w - 12.0) * 0.5, y + 48.0, 12.0, 112.0);
     list.push(PaintCommand::RoundedRect {
         rect: track,
         radius: 6.0,
@@ -2145,9 +2568,9 @@ fn draw_right_osd(
         });
     }
     list.push(PaintCommand::Text {
-        x,
+        x: inner_x,
         y: y + h - 30.0,
-        max_width: w,
+        max_width: inner_w,
         size: 12.5,
         font: FontRole::Mono,
         align: TextAlign::Center,
@@ -2173,34 +2596,153 @@ fn draw_bottom_right_utilities(
     hf: f32,
     frame_pad: f32,
 ) -> UiRect {
-    let w = 392.0_f32;
-    let h = 340.0_f32;
-    let x = wf - frame_pad - w - 12.0;
-    let y = hf - frame_pad - h;
+    let w = 356.0_f32;
+    let h = if hf < 860.0 { 356.0_f32 } else { 392.0_f32 };
+    let x = wf - w;
+    let y = hf - h;
     let rect = UiRect::new(x, y, w, h);
     list.register_panel("quick_access_utilities", rect);
 
-    list.push(PaintCommand::DropShadow {
-        rect,
-        radius: 24.0,
-        spread: 20.0,
-        alpha: 0x95,
-    });
+    let bg = bezel_bg(scheme);
+    let radius = 24.0_f32;
     list.push(PaintCommand::RoundedRect {
         rect,
-        radius: 24.0,
-        squircle: true,
-        fill: Some(with_alpha(scheme.surface_container_low, 0xEE)),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x99), 1.0)),
+        radius,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
-    list.push(PaintCommand::SpecularRim {
-        rect,
-        radius: 24.0,
-        color: Rgba::new(0xFF, 0xFF, 0xFF, 0x22),
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(x + radius, y, w - radius, h),
+        radius: 0.0,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
+    });
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(x, y + radius, w, h - radius),
+        radius: 0.0,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
+    });
+    let fillet = 18.0_f32;
+    list.push(PaintCommand::ConcaveFillet {
+        x: wf - frame_pad - fillet,
+        y: y - fillet,
+        r: fillet,
+        corner: FilletCorner::BottomRight,
+        color: bg,
+    });
+    list.push(PaintCommand::ConcaveFillet {
+        x: x - fillet,
+        y: hf - frame_pad - fillet,
+        r: fillet,
+        corner: FilletCorner::BottomRight,
+        color: bg,
     });
 
-    // Audio Card
-    let audio_card = UiRect::new(x + 14.0, y + 14.0, w - 28.0, 98.0);
+    let pad = 12.0_f32;
+    let card_gap = 10.0_f32;
+    let inner_w = w - frame_pad - pad * 2.0;
+    let cx = x + pad;
+
+    // 1. Keep Awake Card (`IdleInhibit.qml`)
+    let awake_rect = UiRect::new(cx, y + pad, inner_w, 54.0);
+    list.push(PaintCommand::RoundedRect {
+        rect: awake_rect,
+        radius: 18.0,
+        squircle: true,
+        fill: Some(scheme.surface_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::Circle {
+        cx: awake_rect.x + 26.0,
+        cy: awake_rect.y + 27.0,
+        r: 16.0,
+        fill: Some(if model.keep_awake {
+            scheme.secondary
+        } else {
+            scheme.secondary_container
+        }),
+        stroke: None,
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::Coffee,
+        rect: UiRect::new(awake_rect.x + 17.0, awake_rect.y + 18.0, 18.0, 18.0),
+        color: if model.keep_awake {
+            scheme.on_primary
+        } else {
+            scheme.on_secondary_container
+        },
+    });
+    list.push(PaintCommand::Text {
+        x: awake_rect.x + 52.0,
+        y: awake_rect.y + 10.0,
+        max_width: awake_rect.w - 112.0,
+        size: 13.0,
+        font: FontRole::UiBold,
+        align: TextAlign::Left,
+        color: scheme.on_surface,
+        text: "Keep awake".to_string(),
+    });
+    list.push(PaintCommand::Text {
+        x: awake_rect.x + 52.0,
+        y: awake_rect.y + 28.0,
+        max_width: awake_rect.w - 112.0,
+        size: 11.0,
+        font: FontRole::UiRegular,
+        align: TextAlign::Left,
+        color: scheme.on_surface_variant,
+        text: if model.keep_awake {
+            "Preventing sleep mode".to_string()
+        } else {
+            "Normal power management".to_string()
+        },
+    });
+    let sw_rect = UiRect::new(
+        awake_rect.x + awake_rect.w - 54.0,
+        awake_rect.y + 15.0,
+        42.0,
+        24.0,
+    );
+    list.push(PaintCommand::RoundedRect {
+        rect: sw_rect,
+        radius: 12.0,
+        squircle: false,
+        fill: Some(if model.keep_awake {
+            scheme.primary
+        } else {
+            scheme.surface_container_highest
+        }),
+        stroke: None,
+    });
+    let knob_x = if model.keep_awake {
+        sw_rect.x + sw_rect.w - 12.0
+    } else {
+        sw_rect.x + 12.0
+    };
+    list.push(PaintCommand::Circle {
+        cx: knob_x,
+        cy: sw_rect.y + 12.0,
+        r: if model.keep_awake { 8.5 } else { 7.0 },
+        fill: Some(if model.keep_awake {
+            scheme.on_primary
+        } else {
+            scheme.outline
+        }),
+        stroke: None,
+    });
+    list.register_component(
+        ComponentId::KeepAwakeSwitch,
+        "quick_access_utilities",
+        sw_rect,
+        true,
+    );
+
+    // 2. Patched AudioCard (`~/.config/caelestia/patches/AudioCard.qml`)
+    let audio_y = awake_rect.y + awake_rect.h + card_gap;
+    let audio_card = UiRect::new(cx, audio_y, inner_w, 122.0);
     list.push(PaintCommand::RoundedRect {
         rect: audio_card,
         radius: 18.0,
@@ -2208,18 +2750,29 @@ fn draw_bottom_right_utilities(
         fill: Some(scheme.surface_container),
         stroke: None,
     });
-    let mute_btn = UiRect::new(audio_card.x + 12.0, audio_card.y + 10.0, 24.0, 24.0);
+    let mute_btn = UiRect::new(audio_card.x + 12.0, audio_card.y + 10.0, 34.0, 34.0);
+    list.push(PaintCommand::Circle {
+        cx: mute_btn.x + 17.0,
+        cy: mute_btn.y + 17.0,
+        r: 17.0,
+        fill: Some(if model.audio_muted {
+            scheme.surface_container_highest
+        } else {
+            scheme.secondary_container
+        }),
+        stroke: None,
+    });
     list.push(PaintCommand::VectorIcon {
         kind: if model.audio_muted {
             IconKind::VolumeMuted
         } else {
             IconKind::Volume
         },
-        rect: UiRect::new(mute_btn.x + 3.0, mute_btn.y + 3.0, 18.0, 18.0),
+        rect: UiRect::new(mute_btn.x + 8.0, mute_btn.y + 8.0, 18.0, 18.0),
         color: if model.audio_muted {
             scheme.error
         } else {
-            scheme.secondary
+            scheme.on_secondary_container
         },
     });
     list.register_component(
@@ -2230,37 +2783,41 @@ fn draw_bottom_right_utilities(
     );
 
     list.push(PaintCommand::Text {
-        x: audio_card.x + 42.0,
-        y: audio_card.y + 13.0,
-        max_width: audio_card.w - 114.0,
-        size: 13.5,
+        x: audio_card.x + 56.0,
+        y: audio_card.y + 10.0,
+        max_width: audio_card.w - 92.0,
+        size: 13.0,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.on_surface,
-        text: "Audio  ·  Speakers (WASAPI)".to_string(),
+        text: "Audio".to_string(),
     });
     list.push(PaintCommand::Text {
-        x: audio_card.x + 14.0,
-        y: audio_card.y + 13.0,
-        max_width: audio_card.w - 28.0,
-        size: 13.0,
-        font: FontRole::Mono,
-        align: TextAlign::Right,
-        color: if model.audio_muted {
-            scheme.error
-        } else {
-            scheme.secondary
-        },
-        text: if model.audio_muted {
-            "Muted".to_string()
-        } else {
-            format!("{}%", model.volume_percent)
-        },
+        x: audio_card.x + 56.0,
+        y: audio_card.y + 28.0,
+        max_width: audio_card.w - 92.0,
+        size: 11.0,
+        font: FontRole::UiRegular,
+        align: TextAlign::Left,
+        color: scheme.on_surface_variant,
+        text: model.audio_device.clone(),
     });
-    let slider_w = audio_card.w - 28.0;
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::ChevronUpDown,
+        rect: UiRect::new(
+            audio_card.x + audio_card.w - 28.0,
+            audio_card.y + 19.0,
+            16.0,
+            16.0,
+        ),
+        color: scheme.on_surface_variant,
+    });
+
+    let slider_w = audio_card.w - 72.0;
+    let slider_track = UiRect::new(audio_card.x + 14.0, audio_card.y + 58.0, slider_w, 12.0);
     list.push(PaintCommand::RoundedRect {
-        rect: UiRect::new(audio_card.x + 14.0, audio_card.y + 43.0, slider_w, 10.0),
-        radius: 5.0,
+        rect: slider_track,
+        radius: 6.0,
         squircle: false,
         fill: Some(scheme.surface_container_highest),
         stroke: None,
@@ -2272,37 +2829,57 @@ fn draw_bottom_right_utilities(
     };
     if vol_frac > 0.01 {
         list.push(PaintCommand::GradientRect {
-            rect: UiRect::new(
-                audio_card.x + 14.0,
-                audio_card.y + 43.0,
-                slider_w * vol_frac,
-                10.0,
-            ),
-            radius: 5.0,
+            rect: UiRect::new(slider_track.x, slider_track.y, slider_w * vol_frac, 12.0),
+            radius: 6.0,
             squircle: false,
             start: scheme.primary,
             end: scheme.secondary,
             horizontal: true,
         });
     }
+    list.push(PaintCommand::Text {
+        x: slider_track.x + slider_w + 6.0,
+        y: audio_card.y + 56.0,
+        max_width: 44.0,
+        size: 12.0,
+        font: FontRole::Mono,
+        align: TextAlign::Right,
+        color: if model.audio_muted {
+            scheme.error
+        } else {
+            scheme.on_surface_variant
+        },
+        text: if model.audio_muted {
+            "Muted".to_string()
+        } else {
+            format!("{}%", model.volume_percent)
+        },
+    });
     list.register_component(
         ComponentId::AudioVolumeSlider,
         "quick_access_utilities",
-        UiRect::new(audio_card.x + 14.0, audio_card.y + 37.0, slider_w, 22.0),
+        UiRect::new(slider_track.x, slider_track.y - 5.0, slider_w, 22.0),
         true,
     );
 
     let mic_row = UiRect::new(
         audio_card.x + 12.0,
-        audio_card.y + 61.0,
+        audio_card.y + 84.0,
         audio_card.w - 24.0,
         28.0,
     );
+    list.push(PaintCommand::RoundedRect {
+        rect: mic_row,
+        radius: 10.0,
+        squircle: false,
+        fill: Some(scheme.surface_container_low),
+        stroke: None,
+    });
     list.push(PaintCommand::Text {
-        x: audio_card.x + 14.0,
-        y: audio_card.y + 66.0,
-        max_width: audio_card.w - 28.0,
-        size: 12.0,
+        x: mic_row.x + 10.0,
+        y: mic_row.y + 6.5,
+        max_width: mic_row.w - 20.0,
+        size: 11.5,
         font: FontRole::UiRegular,
         align: TextAlign::Left,
         color: if model.mic_muted {
@@ -2323,8 +2900,10 @@ fn draw_bottom_right_utilities(
         true,
     );
 
-    // Quick Toggles Card — restrained visual hierarchy (no 6-tile solid flood)
-    let toggles_card = UiRect::new(x + 14.0, y + 124.0, w - 28.0, 202.0);
+    // 3. Quick Toggles Card (`Toggles.qml`: 2 rows of clean circular/morphed IconButtons)
+    let toggles_y = audio_y + audio_card.h + card_gap;
+    let toggles_h = (hf - frame_pad - pad) - toggles_y;
+    let toggles_card = UiRect::new(cx, toggles_y, inner_w, toggles_h);
     list.push(PaintCommand::RoundedRect {
         rect: toggles_card,
         radius: 18.0,
@@ -2334,9 +2913,9 @@ fn draw_bottom_right_utilities(
     });
     list.push(PaintCommand::Text {
         x: toggles_card.x + 14.0,
-        y: toggles_card.y + 14.0,
+        y: toggles_card.y + 12.0,
         max_width: toggles_card.w - 28.0,
-        size: 13.5,
+        size: 13.0,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.on_surface,
@@ -2345,42 +2924,33 @@ fn draw_bottom_right_utilities(
 
     let toggles = build_toggle_visuals(shell_cfg, scheme, model);
     let cols = 4_usize;
-    let gap = 10.0_f32;
+    let gap = 8.0_f32;
     let cell_w = (toggles_card.w - 28.0 - gap * 3.0) / (cols as f32);
-    let cell_h = 64.0_f32;
+    let cell_h = ((toggles_card.h - 48.0 - gap) / 2.0).clamp(36.0, 52.0);
 
     for (idx, item) in toggles.iter().take(8).enumerate() {
         let row = idx / cols;
         let col = idx % cols;
         let bx = toggles_card.x + 14.0 + (col as f32) * (cell_w + gap);
-        let by = toggles_card.y + 44.0 + (row as f32) * (cell_h + gap);
+        let by = toggles_card.y + 38.0 + (row as f32) * (cell_h + gap);
         let btn = UiRect::new(bx, by, cell_w, cell_h);
 
         list.push(PaintCommand::RoundedRect {
             rect: btn,
-            radius: 16.0,
-            squircle: true,
+            radius: if item.active { 14.0 } else { cell_h * 0.5 },
+            squircle: item.active,
             fill: Some(item.bg),
             stroke: item.border.map(|c| (c, 1.0)),
         });
         list.push(PaintCommand::VectorIcon {
             kind: item.icon,
-            rect: UiRect::new(bx + cell_w * 0.5 - 10.0, by + 11.0, 20.0, 20.0),
+            rect: UiRect::new(
+                bx + (cell_w - 20.0) * 0.5,
+                by + (cell_h - 20.0) * 0.5,
+                20.0,
+                20.0,
+            ),
             color: item.fg,
-        });
-        list.push(PaintCommand::Text {
-            x: bx + 2.0,
-            y: by + 39.0,
-            max_width: cell_w - 4.0,
-            size: 11.5,
-            font: if item.bold {
-                FontRole::UiBold
-            } else {
-                FontRole::UiRegular
-            },
-            align: TextAlign::Center,
-            color: item.fg,
-            text: item.label.to_string(),
         });
         list.register_component(
             ComponentId::QuickToggle(item.id),
@@ -2396,11 +2966,10 @@ fn draw_bottom_right_utilities(
 struct ToggleVisual {
     id: QuickToggleId,
     icon: IconKind,
-    label: &'static str,
     bg: Rgba,
     fg: Rgba,
     border: Option<Rgba>,
-    bold: bool,
+    active: bool,
 }
 
 fn build_toggle_visuals(
@@ -2418,11 +2987,10 @@ fn build_toggle_visuals(
                 QuickToggleId::Wifi => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Wifi,
-                    label: "Wi-Fi",
                     bg: if active {
-                        with_alpha(scheme.success, 0x26)
+                        with_alpha(scheme.success, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.success
@@ -2430,16 +2998,15 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.success, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Bluetooth => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Bluetooth,
-                    label: "BT",
                     bg: if active {
-                        with_alpha(scheme.info, 0x26)
+                        with_alpha(scheme.info, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.info
@@ -2447,33 +3014,31 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.info, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Display => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Display,
-                    label: "Display",
                     bg: if active {
-                        with_alpha(scheme.secondary, 0x26)
+                        with_alpha(scheme.secondary, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.secondary
                     } else {
-                        scheme.on_surface
+                        scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.secondary, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Rog => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Rog,
-                    label: "ROG",
                     bg: if active {
-                        with_alpha(scheme.warning, 0x24)
+                        with_alpha(scheme.warning, 0x28)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.warning
@@ -2481,33 +3046,31 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.warning, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Mic => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Mic,
-                    label: "Mic",
                     bg: if active {
-                        with_alpha(scheme.error, 0x26)
+                        with_alpha(scheme.error, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.error
                     } else {
-                        scheme.on_surface
+                        scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.error, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Settings => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Settings,
-                    label: "Nexus",
                     bg: if active {
                         scheme.primary_container
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.on_primary_container
@@ -2515,17 +3078,15 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.primary, 0x66)),
-                    bold: active,
+                    active,
                 },
-                // One focal primary mode tile stands out cleanly when active
                 QuickToggleId::GameMode => ToggleVisual {
                     id: t.id,
                     icon: IconKind::GameMode,
-                    label: "Game",
                     bg: if active {
                         scheme.primary
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.on_primary
@@ -2533,16 +3094,15 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: None,
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Dnd => ToggleVisual {
                     id: t.id,
                     icon: IconKind::Dnd,
-                    label: "DND",
                     bg: if active {
-                        with_alpha(scheme.tertiary, 0x26)
+                        with_alpha(scheme.tertiary, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.tertiary
@@ -2550,16 +3110,15 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.tertiary, 0x66)),
-                    bold: active,
+                    active,
                 },
                 QuickToggleId::Vpn => ToggleVisual {
                     id: t.id,
                     icon: IconKind::TrayShield,
-                    label: "VPN",
                     bg: if active {
-                        with_alpha(scheme.secondary, 0x26)
+                        with_alpha(scheme.secondary, 0x2C)
                     } else {
-                        scheme.surface_container_high
+                        scheme.surface_container_highest
                     },
                     fg: if active {
                         scheme.secondary
@@ -2567,7 +3126,7 @@ fn build_toggle_visuals(
                         scheme.on_surface_variant
                     },
                     border: active.then(|| with_alpha(scheme.secondary, 0x66)),
-                    bold: active,
+                    active,
                 },
             }
         })
@@ -2587,33 +3146,46 @@ fn draw_bottom_launcher(
     utilities_left_x: Option<f32>,
 ) {
     let w = 540.0_f32;
-    let h = 326.0_f32;
+    let h = 324.0_f32;
     let centered_x = work_x + (work_w - w) * 0.5;
     let x = match utilities_left_x {
-        Some(ux) if centered_x + w > ux - 12.0 => (ux - 12.0 - w).max(work_x + 12.0),
+        Some(ux) if centered_x + w > ux - 22.0 => (ux - 22.0 - w).max(work_x + 20.0),
         _ => centered_x,
     };
-    let y = hf - frame_pad - h;
+    let y = hf - h;
     let rect = UiRect::new(x, y, w, h);
     list.register_panel("launcher", rect);
 
-    list.push(PaintCommand::DropShadow {
-        rect,
-        radius: 24.0,
-        spread: 20.0,
-        alpha: 0x95,
+    let bg = bezel_bg(scheme);
+    let radius = 24.0_f32;
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(x, y + radius, w, h - radius),
+        radius: 0.0,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
     list.push(PaintCommand::RoundedRect {
         rect,
-        radius: 24.0,
-        squircle: true,
-        fill: Some(with_alpha(scheme.surface_container_low, 0xEE)),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x99), 1.0)),
+        radius,
+        squircle: false,
+        fill: Some(bg),
+        stroke: None,
     });
-    list.push(PaintCommand::SpecularRim {
-        rect,
-        radius: 24.0,
-        color: Rgba::new(0xFF, 0xFF, 0xFF, 0x22),
+    let fillet = 18.0_f32;
+    list.push(PaintCommand::ConcaveFillet {
+        x: x - fillet,
+        y: hf - frame_pad - fillet,
+        r: fillet,
+        corner: FilletCorner::BottomRight,
+        color: bg,
+    });
+    list.push(PaintCommand::ConcaveFillet {
+        x: x + w,
+        y: hf - frame_pad - fillet,
+        r: fillet,
+        corner: FilletCorner::BottomLeft,
+        color: bg,
     });
 
     // Search Input Pill
