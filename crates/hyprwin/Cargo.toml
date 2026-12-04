@@ -1,0 +1,19 @@
+[package]
+name = "hyprwin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Unified HyprWin binary (--watchdog, --daemon, and IPC/shell CLI)"
+
+[[bin]]
+name = "hyprwin"
+path = "src/main.rs"
+
+[dependencies]
+hyprwin-core = { path = "../hyprwin-core" }
+hyprwin-lua = { path = "../hyprwin-lua" }
+hyprwin-win32 = { path = "../hyprwin-win32" }
+
+[lints]
+workspace = true

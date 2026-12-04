@@ -1,0 +1,83 @@
+{
+  "appearance": {
+    "transparency": {
+      "enabled": true
+    }
+  },
+  "background": {
+    "wallpaperEnabled": true
+  },
+  "bar": {
+    "persistent": false,
+    "showOnHover": true,
+    "statusIcons": [
+      { "enabled": true, "id": "lockStatus" },
+      { "enabled": true, "id": "audio" },
+      { "enabled": false, "id": "microphone" },
+      { "enabled": false, "id": "kbLayout" },
+      { "enabled": true, "id": "network" },
+      { "enabled": true, "id": "bluetooth" },
+      { "enabled": true, "id": "battery" }
+    ],
+    "tray": {
+      "background": true,
+      "recolour": true
+    }
+  },
+  "general": {
+    "apps": {
+      "terminal": ["wezterm", "alacritty", "wt"]
+    },
+    "idle": {
+      "timeouts": [
+        {
+          "enabled": true,
+          "idleAction": "lock",
+          "inhibitWhenAudio": false,
+          "inhibitWhenCharging": true,
+          "respectInhibitors": true,
+          "timeout": 180
+        },
+        {
+          "enabled": true,
+          "idleAction": "dpms off",
+          "inhibitWhenAudio": false,
+          "inhibitWhenCharging": false,
+          "respectInhibitors": true,
+          "returnAction": "dpms on",
+          "timeout": 300
+        },
+        {
+          "enabled": true,
+          "idleAction": ["suspendThenHibernate"],
+          "inhibitWhenAudio": false,
+          "inhibitWhenCharging": true,
+          "respectInhibitors": true,
+          "timeout": 600
+        }
+      ]
+    }
+  },
+  "launcher": {
+    "showOnHover": false,
+    "useFuzzy": {
+      "apps": true
+    }
+  },
+  "services": {
+    "gpuType": "Nvidia"
+  },
+  "utilities": {
+    "quickToggles": [
+      { "enabled": true, "id": "wifi" },
+      { "enabled": true, "id": "bluetooth" },
+      { "enabled": true, "id": "display" },
+      { "enabled": true, "id": "rog" },
+      { "enabled": true, "id": "mic" },
+      { "enabled": true, "id": "settings" },
+      { "enabled": true, "id": "gameMode" },
+      { "enabled": true, "id": "dnd" },
+      { "enabled": false, "id": "vpn" }
+    ]
+  }
+}

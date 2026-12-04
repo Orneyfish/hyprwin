@@ -1,0 +1,10 @@
+[package]
+name = "hyprwin-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Platform-independent geometry, color, bezier curves, arena Dwindle BSP tiling, and workspace manager"
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Windows debug & binary artifacts
+*.pdb
+*.exe
+*.dll
+*.lib
+
+# Editor & OS metadata
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+.super-agents/
+.job/
+.claude/worktrees/
+specs/*/RD.md
+specs/*/evals.md
+specs/*/.evals.sha256
+specs/*/results.md
+specs/*/mockup.html
+specs/*/evidence/
