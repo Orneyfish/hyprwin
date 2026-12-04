@@ -87,7 +87,11 @@ public static class WinCapture {
     }
 }
 "@
-Add-Type -TypeDefinition $csharp -ReferencedAssemblies System.Drawing
+$refs = @("System.Drawing")
+if ($PSVersionTable.PSEdition -eq "Core") {
+    $refs += @("System.Drawing.Common", "System.Drawing.Primitives")
+}
+Add-Type -TypeDefinition $csharp -ReferencedAssemblies $refs
 
 $os = Get-CimInstance Win32_OperatingSystem
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

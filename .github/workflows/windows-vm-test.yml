@@ -43,8 +43,8 @@ jobs:
           .\target\release\hyprwin-shell.exe --render-component-gallery win-vm-artifacts\gallery --font C:\Windows\Fonts\segoeui.ttf --font-bold C:\Windows\Fonts\segoeuib.ttf --font-mono C:\Windows\Fonts\consola.ttf
 
       - name: Capture live Windows desktop & PrintWindow screenshots
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/win-vm-capture.ps1 -OutDir win-vm-artifacts
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/win-vm-capture.ps1 -OutDir win-vm-artifacts
 
       - name: Upload Windows 2025 VM test artifacts
         if: always()
