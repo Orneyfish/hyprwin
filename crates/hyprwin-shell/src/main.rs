@@ -56,6 +56,13 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("--desktop" | "--interactive") => match run_desktop_mode(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("desktop session failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
         None | Some("--help" | "-h") => {
             print_usage();
             ExitCode::SUCCESS
@@ -74,6 +81,7 @@ fn print_usage() {
          Usage:\n  \
            hyprwin-shell --check-ui\n  \
            hyprwin-shell --test-components\n  \
+           hyprwin-shell --desktop [--width 1600] [--height 900] [--tab dash|media|performance|weather] [--theme twilight|espresso] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>] [--auto-close-ms <ms>]\n  \
            hyprwin-shell --render-preview <out.png> [--scene full|clean] [--theme twilight|espresso] [--width 1920] [--height 1080] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]\n  \
            hyprwin-shell --render-component-gallery <out_dir> [--theme twilight|espresso] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]",
         env!("CARGO_PKG_VERSION")
@@ -188,13 +196,13 @@ fn read_opt_font(path: Option<&PathBuf>) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-fn resolve_scheme(opts: &PreviewOpts) -> Result<CaelestiaScheme, String> {
-    if let Some(path) = &opts.scheme_path {
+fn resolve_scheme(scheme_path: Option<&PathBuf>, theme: &str) -> Result<CaelestiaScheme, String> {
+    if let Some(path) = scheme_path {
         let json = std::fs::read_to_string(path)
             .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
         CaelestiaScheme::from_scheme_json(&json).map_err(|e| e.to_string())
     } else {
-        match opts.theme.as_str() {
+        match theme {
             "twilight" => Ok(CaelestiaScheme::caelestia_twilight()),
             "espresso" => Ok(CaelestiaScheme::espresso_tonalspot()),
             other => Err(format!(
@@ -204,9 +212,125 @@ fn resolve_scheme(opts: &PreviewOpts) -> Result<CaelestiaScheme, String> {
     }
 }
 
+struct DesktopOpts {
+    width: u32,
+    height: u32,
+    tab: DashboardTab,
+    theme: String,
+    scheme_path: Option<PathBuf>,
+    font_ui: Option<PathBuf>,
+    font_bold: Option<PathBuf>,
+    font_mono: Option<PathBuf>,
+    auto_close_ms: Option<u32>,
+}
+
+fn parse_desktop_opts(args: &[String]) -> Result<DesktopOpts, String> {
+    let mut opts = DesktopOpts {
+        width: 1600,
+        height: 900,
+        tab: DashboardTab::Performance,
+        theme: "twilight".to_string(),
+        scheme_path: None,
+        font_ui: None,
+        font_bold: None,
+        font_mono: None,
+        auto_close_ms: None,
+    };
+
+    let mut i = 0_usize;
+    while i < args.len() {
+        let next = |flag: &str| -> Result<String, String> {
+            args.get(i + 1)
+                .cloned()
+                .ok_or_else(|| format!("missing value after `{flag}`"))
+        };
+        match args[i].as_str() {
+            "--width" => {
+                let val = next("--width")?;
+                opts.width = val
+                    .parse::<u32>()
+                    .map_err(|e| format!("invalid width `{val}`: {e}"))?;
+            }
+            "--height" => {
+                let val = next("--height")?;
+                opts.height = val
+                    .parse::<u32>()
+                    .map_err(|e| format!("invalid height `{val}`: {e}"))?;
+            }
+            "--tab" => {
+                opts.tab = match next("--tab")?.as_str() {
+                    "dash" => DashboardTab::Dash,
+                    "media" => DashboardTab::Media,
+                    "performance" => DashboardTab::Performance,
+                    "weather" => DashboardTab::Weather,
+                    other => {
+                        return Err(format!(
+                            "unknown tab `{other}` (use `dash`, `media`, `performance`, or `weather`)"
+                        ));
+                    }
+                };
+            }
+            "--theme" => opts.theme = next("--theme")?,
+            "--scheme" => opts.scheme_path = Some(PathBuf::from(next("--scheme")?)),
+            "--font" => opts.font_ui = Some(PathBuf::from(next("--font")?)),
+            "--font-bold" => opts.font_bold = Some(PathBuf::from(next("--font-bold")?)),
+            "--font-mono" => opts.font_mono = Some(PathBuf::from(next("--font-mono")?)),
+            "--auto-close-ms" => {
+                let val = next("--auto-close-ms")?;
+                opts.auto_close_ms = Some(
+                    val.parse::<u32>()
+                        .map_err(|e| format!("invalid `--auto-close-ms` `{val}`: {e}"))?,
+                );
+            }
+            other => return Err(format!("unknown flag `{other}`")),
+        }
+        i += 2;
+    }
+    Ok(opts)
+}
+
+#[allow(unused_variables)]
+fn run_desktop_mode(args: &[String]) -> Result<(), String> {
+    let opts = parse_desktop_opts(args)?;
+    let scheme = resolve_scheme(opts.scheme_path.as_ref(), &opts.theme)?;
+    let font_ui = read_opt_font(opts.font_ui.as_ref())?;
+    let font_bold = read_opt_font(opts.font_bold.as_ref())?;
+    let font_mono = read_opt_font(opts.font_mono.as_ref())?;
+
+    let cfg = ShellConfig::caelestia_defaults();
+    let mut model = ShellModel::demo_default(&cfg);
+    model.apply_action(ComponentAction::SelectDashboardTab(opts.tab));
+
+    #[cfg(target_os = "windows")]
+    {
+        hyprwin_shell::win32_window::run_interactive_window(
+            hyprwin_shell::win32_window::WindowOpts {
+                width: opts.width,
+                height: opts.height,
+                scheme,
+                shell_cfg: cfg,
+                model,
+                font_ui,
+                font_bold,
+                font_mono,
+                auto_close_ms: opts.auto_close_ms,
+            },
+        )
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (&scheme, &model, font_ui, font_bold, font_mono);
+        Err(
+            "`--desktop` interactive window mode requires the Windows PE binary (`hyprwin-shell.exe` under Windows or Wine)"
+                .to_string(),
+        )
+    }
+}
+
 fn run_render_preview(args: &[String]) -> Result<String, String> {
     let opts = parse_preview_opts(args)?;
-    let scheme = resolve_scheme(&opts)?;
+    let scheme = resolve_scheme(opts.scheme_path.as_ref(), &opts.theme)?;
 
     let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
     let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
@@ -330,7 +454,7 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
 
-    let scheme = resolve_scheme(&opts)?;
+    let scheme = resolve_scheme(opts.scheme_path.as_ref(), &opts.theme)?;
     let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
     let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
     let mono_bytes = read_opt_font(opts.font_mono.as_ref())?;

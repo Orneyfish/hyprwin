@@ -8,6 +8,8 @@ pub mod raster;
 pub mod state;
 pub mod theme;
 pub mod verify;
+#[cfg(target_os = "windows")]
+pub mod win32_window;
 
 pub use layout::{
     SceneMode, build_scene, build_scene_with_model, validate_components, validate_layout_bounds,
