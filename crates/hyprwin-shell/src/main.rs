@@ -233,22 +233,7 @@ fn run_render_preview(args: &[String]) -> Result<String, String> {
     ))
 }
 
-fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
-    let opts = parse_preview_opts(args)?;
-    let out_dir = &opts.out_path;
-    std::fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
-
-    let scheme = resolve_scheme(&opts)?;
-    let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
-    let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
-    let mono_bytes = read_opt_font(opts.font_mono.as_ref())?;
-    let fonts = FontSet {
-        ui_regular: ui_bytes.as_deref(),
-        ui_bold: bold_bytes.as_deref(),
-        mono: mono_bytes.as_deref(),
-    };
-
+fn build_gallery_shots() -> Vec<(&'static str, u32, u32, ShellConfig, ShellModel)> {
     // Shot 1: Default 1920x1080 state (Dash tab, Workspace 2, Pause button, Audio speaker mute toggle)
     let cfg1 = ShellConfig::caelestia_defaults();
     let model1 = ShellModel::demo_default(&cfg1);
@@ -263,7 +248,7 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     model2.apply_action(ComponentAction::SetVolumePercent(92));
     model2.launcher_query = "kit".to_string();
 
-    // Shot 3: Real laptop Performance tab + KeepAwake ON + Audio/Mic muted + toggles + all 7 bar icons + Session
+    // Shot 3: Partial 76% BatteryTank + KeepAwake ON + Audio/Mic muted + toggles + all 7 bar icons + Session
     let mut cfg3 = ShellConfig::caelestia_defaults();
     for entry in &mut cfg3.bar.status_icons {
         entry.enabled = true;
@@ -282,6 +267,9 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     ));
     model3.telemetry.cpu_pct = 44;
     model3.telemetry.gpu_pct = 31;
+    model3.telemetry.battery_pct = 76;
+    model3.telemetry.battery_charging = false;
+    model3.telemetry.battery_status = "4h 18m".to_string();
     model3.apply_action(ComponentAction::ToggleKeepAwake);
     model3.apply_action(ComponentAction::ToggleAudioMute);
     model3.apply_action(ComponentAction::ToggleMicMute);
@@ -307,29 +295,54 @@ fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
     let mut model5 = ShellModel::demo_default(&cfg5);
     model5.apply_action(ComponentAction::SelectDashboardTab(DashboardTab::Weather));
 
-    let shots = [
-        (
-            "component-01-default.png",
-            1920_u32,
-            1080_u32,
-            &cfg1,
-            &model1,
-        ),
-        ("component-02-media-ws4.png", 1920, 1080, &cfg2, &model2),
+    // Shot 6: Clean 1920x1080 Performance tab showcase in default unmuted laptop state
+    let cfg6 = ShellConfig::caelestia_defaults();
+    let mut model6 = ShellModel::demo_default(&cfg6);
+    model6.apply_action(ComponentAction::SelectDashboardTab(
+        DashboardTab::Performance,
+    ));
+
+    vec![
+        ("component-01-default.png", 1920, 1080, cfg1, model1),
+        ("component-02-media-ws4.png", 1920, 1080, cfg2, model2),
         (
             "component-03-perf-muted-toggles.png",
             1920,
             1080,
-            &cfg3,
-            &model3,
+            cfg3,
+            model3,
         ),
-        ("component-04-weather-1366.png", 1366, 768, &cfg4, &model4),
-        ("component-05-weather-1080.png", 1920, 1080, &cfg5, &model5),
-    ];
+        ("component-04-weather-1366.png", 1366, 768, cfg4, model4),
+        ("component-05-weather-1080.png", 1920, 1080, cfg5, model5),
+        (
+            "component-06-performance-1080.png",
+            1920,
+            1080,
+            cfg6,
+            model6,
+        ),
+    ]
+}
 
-    for (filename, w, h, cfg, model) in shots {
+fn run_render_component_gallery(args: &[String]) -> Result<(), String> {
+    let opts = parse_preview_opts(args)?;
+    let out_dir = &opts.out_path;
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
+
+    let scheme = resolve_scheme(&opts)?;
+    let ui_bytes = read_opt_font(opts.font_ui.as_ref())?;
+    let bold_bytes = read_opt_font(opts.font_bold.as_ref())?;
+    let mono_bytes = read_opt_font(opts.font_mono.as_ref())?;
+    let fonts = FontSet {
+        ui_regular: ui_bytes.as_deref(),
+        ui_bold: bold_bytes.as_deref(),
+        mono: mono_bytes.as_deref(),
+    };
+
+    for (filename, w, h, cfg, model) in build_gallery_shots() {
         let out_file = out_dir.join(filename);
-        let list = build_scene_with_model(w, h, &scheme, cfg, model);
+        let list = build_scene_with_model(w, h, &scheme, &cfg, &model);
         validate_layout_bounds(&list)?;
         render_to_png_file(&list, fonts, &out_file).map_err(|e| e.to_string())?;
         println!(

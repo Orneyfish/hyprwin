@@ -608,10 +608,15 @@ fn draw_scalloped_badge(
         return;
     }
     let lobe_f = f32::from(lobes.max(3));
+    let phase = if lobes == 4 {
+        std::f32::consts::FRAC_PI_4
+    } else {
+        0.0
+    };
     let mut pb = PathBuilder::new();
     for i in 0..SAMPLES {
         let theta = ((i as f32) / (SAMPLES as f32)) * std::f32::consts::TAU;
-        let radial = r * (1.0 + depth * (lobe_f * theta).cos());
+        let radial = r * (1.0 + depth * (lobe_f * (theta - phase)).cos());
         let px = cx + radial * theta.cos();
         let py = cy + radial * theta.sin();
         if i == 0 {
@@ -1891,6 +1896,97 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 color,
                 sw,
             );
+        }
+        IconKind::DownloadArrow => {
+            let tip_y = cy + s * 0.14;
+            draw_line(pixmap, cx, r.y + s * 0.18, cx, tip_y, color, sw);
+            draw_line(
+                pixmap,
+                cx - s * 0.18,
+                tip_y - s * 0.18,
+                cx,
+                tip_y,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.18,
+                tip_y - s * 0.18,
+                cx,
+                tip_y,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                r.x + s * 0.20,
+                r.y + s * 0.80,
+                r.x + s * 0.80,
+                r.y + s * 0.80,
+                color,
+                sw,
+            );
+        }
+        IconKind::UploadArrow => {
+            let tip_y = r.y + s * 0.18;
+            draw_line(pixmap, cx, cy + s * 0.16, cx, tip_y, color, sw);
+            draw_line(
+                pixmap,
+                cx - s * 0.18,
+                tip_y + s * 0.18,
+                cx,
+                tip_y,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                cx + s * 0.18,
+                tip_y + s * 0.18,
+                cx,
+                tip_y,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                r.x + s * 0.20,
+                r.y + s * 0.80,
+                r.x + s * 0.80,
+                r.y + s * 0.80,
+                color,
+                sw,
+            );
+        }
+        IconKind::HistoryClock => {
+            let arc_r = s * 0.30;
+            draw_arc(pixmap, cx, cy, arc_r, -60.0, 300.0, sw, color);
+            // Tiny rewind arrowhead at the top-left arc start (-120° = 240° in screen coords, or arc end at 240°)
+            // Note: start_deg = -60 -> sweep 300 -> end is 240 deg (top-left). Let's place rewind tick at top-left start of gap (-120 deg)
+            let tick_x = cx - arc_r * 0.50;
+            let tick_y = cy - arc_r * 0.866;
+            draw_line(
+                pixmap,
+                tick_x - s * 0.08,
+                tick_y - s * 0.12,
+                tick_x - s * 0.10,
+                tick_y + s * 0.06,
+                color,
+                sw,
+            );
+            draw_line(
+                pixmap,
+                tick_x - s * 0.10,
+                tick_y + s * 0.06,
+                tick_x + s * 0.08,
+                tick_y + s * 0.06,
+                color,
+                sw,
+            );
+            // Clock hands
+            draw_line(pixmap, cx, cy, cx, cy - s * 0.16, color, sw);
+            draw_line(pixmap, cx, cy, cx + s * 0.14, cy + s * 0.06, color, sw);
         }
     }
 }

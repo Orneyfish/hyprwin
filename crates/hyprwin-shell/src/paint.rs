@@ -95,6 +95,9 @@ pub enum IconKind {
     Coffee,
     UserPerson,
     ChevronUpDown,
+    DownloadArrow,
+    UploadArrow,
+    HistoryClock,
 }
 
 /// Which corner of an `r x r` square holds the filled bezel spandrel of a concave quarter-circle.

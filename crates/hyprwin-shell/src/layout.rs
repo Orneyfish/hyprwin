@@ -786,7 +786,11 @@ fn draw_top_dashboard(
             (work_w - 140.0).clamp(720.0, 840.0),
             if hf < 860.0 { 296.0 } else { 326.0 },
         ),
-        DashboardTab::Performance | DashboardTab::Weather => (
+        DashboardTab::Performance => (
+            (work_w - 100.0).clamp(780.0, 920.0),
+            if hf < 860.0 { 378.0 } else { 456.0 },
+        ),
+        DashboardTab::Weather => (
             (work_w - 120.0).clamp(760.0, 880.0),
             if hf < 860.0 { 378.0 } else { 446.0 },
         ),
@@ -1587,6 +1591,98 @@ fn draw_dashboard_media_tab(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_m3_circular_progress(
+    list: &mut PaintList,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    start_deg: f32,
+    sweep_deg: f32,
+    stroke_width: f32,
+    frac: f32,
+    fg: Rgba,
+    bg: Rgba,
+) {
+    let clamped = frac.clamp(0.0, 1.0);
+    let gap_deg = (((4.0 + stroke_width) / radius.max(1.0)) * (180.0 / std::f32::consts::PI))
+        .clamp(8.0, 32.0);
+    let has_active = clamped > 0.01;
+    if has_active {
+        list.push(PaintCommand::Arc {
+            cx,
+            cy,
+            r: radius,
+            start_deg,
+            sweep_deg: sweep_deg * clamped,
+            stroke_width,
+            color: fg,
+        });
+    }
+
+    let rem_start = start_deg + sweep_deg * clamped + if has_active { gap_deg } else { 0.0 };
+    let end_gap = if sweep_deg < 359.5 || !has_active {
+        0.0
+    } else {
+        gap_deg
+    };
+    let dot_deg = start_deg + sweep_deg - end_gap;
+    let rem_sweep = dot_deg - rem_start;
+    if rem_sweep > 3.0 {
+        list.push(PaintCommand::Arc {
+            cx,
+            cy,
+            r: radius,
+            start_deg: rem_start,
+            sweep_deg: rem_sweep,
+            stroke_width,
+            color: bg,
+        });
+        let dot_rad = dot_deg.to_radians();
+        list.push(PaintCommand::Circle {
+            cx: cx + radius * dot_rad.cos(),
+            cy: cy + radius * dot_rad.sin(),
+            r: (stroke_width * 0.42).clamp(1.6, 2.3),
+            fill: Some(fg),
+            stroke: None,
+        });
+    }
+}
+
+fn draw_m3_progress_bar(list: &mut PaintList, rect: UiRect, frac: f32, fg: Rgba, bg: Rgba) {
+    let clamped = frac.clamp(0.0, 1.0);
+    let cap_r = rect.h * 0.5;
+    let gap = 5.0_f32;
+    let active_w = (rect.w * clamped).clamp(0.0, rect.w);
+    if active_w >= rect.h {
+        list.push(PaintCommand::RoundedRect {
+            rect: UiRect::new(rect.x, rect.y, active_w, rect.h),
+            radius: cap_r,
+            squircle: false,
+            fill: Some(fg),
+            stroke: None,
+        });
+    }
+    let rem_x = rect.x + active_w + if active_w > 0.0 { gap } else { 0.0 };
+    let rem_w = rect.x + rect.w - rem_x;
+    if rem_w >= rect.h {
+        list.push(PaintCommand::RoundedRect {
+            rect: UiRect::new(rem_x, rect.y, rem_w, rect.h),
+            radius: cap_r,
+            squircle: false,
+            fill: Some(bg),
+            stroke: None,
+        });
+        list.push(PaintCommand::Circle {
+            cx: rect.x + rect.w - cap_r,
+            cy: rect.y + cap_r,
+            r: (rect.h * 0.34).min(2.2),
+            fill: Some(fg),
+            stroke: None,
+        });
+    }
+}
+
 fn draw_dashboard_perf_tab(
     list: &mut PaintList,
     scheme: &CaelestiaScheme,
@@ -1596,9 +1692,9 @@ fn draw_dashboard_perf_tab(
     list.register_component(ComponentId::DashboardTabBody, "top_dashboard", body, false);
 
     let gap = 12.0_f32;
-    let batt_w = 112.0_f32;
+    let batt_w = 116.0_f32;
     let main_w = body.w - batt_w - gap;
-    let top_h = ((body.h - gap) * 0.43).round();
+    let top_h = ((body.h - gap) * 0.44).round();
     let bot_y = body.y + top_h + gap;
     let bot_h = body.h - top_h - gap;
 
@@ -1617,7 +1713,6 @@ fn draw_dashboard_perf_tab(
         model.telemetry.cpu_pct,
         model.telemetry.cpu_temp_c,
         scheme.primary,
-        scheme.primary_container,
     );
     draw_perf_hero_card(
         list,
@@ -1629,14 +1724,21 @@ fn draw_dashboard_perf_tab(
         model.telemetry.gpu_pct,
         model.telemetry.gpu_temp_c,
         scheme.secondary,
-        scheme.secondary_container,
     );
 
-    // 2. Bottom Row: StorageCard + NetworkCard + MemoryCard matching `Performance.qml`
-    let card_w = (main_w - gap * 2.0) / 3.0;
-    let storage_rect = UiRect::new(body.x, bot_y, card_w, bot_h);
-    let network_rect = UiRect::new(body.x + card_w + gap, bot_y, card_w, bot_h);
-    let memory_rect = UiRect::new(body.x + (card_w + gap) * 2.0, bot_y, card_w, bot_h);
+    // 2. Bottom Row: StorageCard + NetworkCard + MemoryCard with Caelestia proportional widths
+    let bot_avail = main_w - gap * 2.0;
+    let storage_w = (bot_avail * 0.37).round();
+    let network_w = (bot_avail * 0.36).round();
+    let memory_w = bot_avail - storage_w - network_w;
+    let storage_rect = UiRect::new(body.x, bot_y, storage_w, bot_h);
+    let network_rect = UiRect::new(body.x + storage_w + gap, bot_y, network_w, bot_h);
+    let memory_rect = UiRect::new(
+        body.x + storage_w + network_w + gap * 2.0,
+        bot_y,
+        memory_w,
+        bot_h,
+    );
 
     draw_perf_storage_card(list, scheme, model, storage_rect);
     draw_perf_network_card(list, scheme, model, network_rect);
@@ -1658,62 +1760,60 @@ fn draw_perf_hero_card(
     usage_pct: u8,
     temp_c: u8,
     accent: Rgba,
-    badge_fill: Rgba,
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 22.0,
+        radius: 24.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
     });
 
-    // Circular progress ring + inner icon
-    let dial_x = card.x + 36.0;
-    let dial_y = card.y + 34.0;
-    let ring_r = 18.0_f32;
-    list.push(PaintCommand::Arc {
-        cx: dial_x,
-        cy: dial_y,
-        r: ring_r,
-        start_deg: 0.0,
-        sweep_deg: 360.0,
-        stroke_width: 3.5,
-        color: scheme.surface_container_highest,
-    });
+    // Top-left M3 Expressive split-gap circular progress ring + inner icon
+    let dial_x = card.x + 38.0;
+    let dial_y = card.y + 38.0;
+    let ring_r = 21.0_f32;
     let usage_frac = (f32::from(usage_pct) / 100.0).clamp(0.0, 1.0);
-    if usage_frac > 0.01 {
-        list.push(PaintCommand::Arc {
-            cx: dial_x,
-            cy: dial_y,
-            r: ring_r,
-            start_deg: -90.0,
-            sweep_deg: 360.0 * usage_frac,
-            stroke_width: 3.8,
-            color: accent,
-        });
-    }
+    draw_m3_circular_progress(
+        list,
+        dial_x,
+        dial_y,
+        ring_r,
+        -90.0,
+        360.0,
+        4.2,
+        usage_frac,
+        accent,
+        scheme.secondary_container,
+    );
     list.push(PaintCommand::VectorIcon {
         kind: icon,
-        rect: UiRect::new(dial_x - 8.5, dial_y - 8.5, 17.0, 17.0),
+        rect: UiRect::new(dial_x - 9.0, dial_y - 9.0, 18.0, 18.0),
         color: accent,
     });
 
-    // Title & chip sub-label
+    // Right-bottom MaterialShape scalloped usage badge (Cookie4Sided / Sunny / SoftBurst)
+    let badge_r = if card.h < 138.0 { 29.0_f32 } else { 35.0_f32 };
+    let bcx = card.x + card.w - badge_r - 16.0;
+    let bcy = card.y + card.h - badge_r - 12.0;
+
+    // Title & chip sub-label capped cleanly before badge column
+    let text_x = card.x + 70.0;
+    let text_w = (bcx - badge_r - text_x - 10.0).max(110.0);
     list.push(PaintCommand::Text {
-        x: card.x + 64.0,
-        y: card.y + 15.0,
-        max_width: card.w - 160.0,
-        size: 14.5,
+        x: text_x,
+        y: dial_y - 21.0,
+        max_width: text_w,
+        size: 15.5,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: accent,
         text: label.to_string(),
     });
     list.push(PaintCommand::Text {
-        x: card.x + 64.0,
-        y: card.y + 36.0,
-        max_width: card.w - 160.0,
+        x: text_x,
+        y: dial_y + 2.0,
+        max_width: text_w,
         size: 11.5,
         font: FontRole::UiRegular,
         align: TextAlign::Left,
@@ -1721,9 +1821,6 @@ fn draw_perf_hero_card(
         text: sub_label.to_string(),
     });
 
-    // Bottom-right MaterialShape scalloped usage badge (Cookie4Sided / Sunny / SoftBurst)
-    let bcx = card.x + card.w - 48.0;
-    let bcy = card.y + card.h - 42.0;
     let lobes = if usage_pct >= 80 {
         12_u8
     } else if usage_pct >= 40 {
@@ -1733,7 +1830,7 @@ fn draw_perf_hero_card(
     };
     list.push(PaintCommand::Text {
         x: bcx - 36.0,
-        y: bcy - 44.0,
+        y: bcy - badge_r - 17.0,
         max_width: 72.0,
         size: 11.0,
         font: FontRole::UiRegular,
@@ -1744,58 +1841,52 @@ fn draw_perf_hero_card(
     list.push(PaintCommand::ScallopedBadge {
         cx: bcx,
         cy: bcy,
-        r: 29.0,
+        r: badge_r,
         lobes,
         depth: if lobes == 4 { 0.08 } else { 0.10 },
-        fill: badge_fill,
-        stroke: Some((with_alpha(accent, 0x66), 1.0)),
+        fill: scheme.secondary_container,
+        stroke: None,
     });
     list.push(PaintCommand::Text {
-        x: bcx - 28.0,
-        y: bcy - 9.0,
-        max_width: 56.0,
-        size: 15.5,
+        x: bcx - 30.0,
+        y: bcy - 10.0,
+        max_width: 60.0,
+        size: 17.0,
         font: FontRole::UiBold,
         align: TextAlign::Center,
         color: accent,
         text: format!("{usage_pct}%"),
     });
 
-    // Bottom-left sensor temperature + progress bar
+    // Bottom-left sensor temperature + M3 split-gap progress bar
     let temp_color = if temp_c > 90 { scheme.error } else { accent };
-    let temp_y = card.y + card.h - 44.0;
+    let temp_y = card.y + card.h - 48.0;
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::Thermometer,
-        rect: UiRect::new(card.x + 15.0, temp_y, 15.0, 15.0),
+        rect: UiRect::new(card.x + 17.0, temp_y, 15.0, 15.0),
         color: temp_color,
     });
     list.push(PaintCommand::Text {
-        x: card.x + 34.0,
-        y: temp_y + 1.0,
+        x: card.x + 36.0,
+        y: temp_y + 0.5,
         max_width: 90.0,
-        size: 12.5,
+        size: 13.0,
         font: FontRole::Mono,
         align: TextAlign::Left,
         color: scheme.on_surface,
         text: format!("{temp_c}°C"),
     });
-    let bar_w = (card.w - 116.0).max(80.0);
-    let bar_y = card.y + card.h - 21.0;
-    list.push(PaintCommand::RoundedRect {
-        rect: UiRect::new(card.x + 16.0, bar_y, bar_w, 6.0),
-        radius: 3.0,
-        squircle: false,
-        fill: Some(scheme.surface_container_highest),
-        stroke: None,
-    });
+    let bar_x = card.x + 18.0;
+    let bar_w = (bcx - badge_r - bar_x - 16.0).max(90.0);
+    let bar_y = card.y + card.h - 23.0;
     let temp_frac = (f32::from(temp_c) / 100.0).clamp(0.05, 1.0);
-    list.push(PaintCommand::RoundedRect {
-        rect: UiRect::new(card.x + 16.0, bar_y, bar_w * temp_frac, 6.0),
-        radius: 3.0,
-        squircle: false,
-        fill: Some(temp_color),
-        stroke: None,
-    });
+    draw_m3_progress_bar(
+        list,
+        UiRect::new(bar_x, bar_y, bar_w, 6.0),
+        temp_frac,
+        temp_color,
+        scheme.secondary_container,
+    );
 }
 
 fn draw_perf_storage_card(
@@ -1806,46 +1897,38 @@ fn draw_perf_storage_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 22.0,
+        radius: 26.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
     });
 
-    let gcx = card.x + 52.0;
-    let gcy = card.y + 62.0;
-    let gr = 34.0_f32;
-    list.push(PaintCommand::Arc {
-        cx: gcx,
-        cy: gcy,
-        r: gr,
-        start_deg: 135.0,
-        sweep_deg: 270.0,
-        stroke_width: 5.5,
-        color: scheme.surface_container_highest,
-    });
+    let ring_r = if card.h < 175.0 { 32.0_f32 } else { 38.0_f32 };
+    let gcx = card.x + 20.0 + ring_r;
+    let gcy = card.y + (card.h - 48.0) * 0.50;
     let frac = (f32::from(model.telemetry.storage_pct) / 100.0).clamp(0.0, 1.0);
-    if frac > 0.01 {
-        list.push(PaintCommand::Arc {
-            cx: gcx,
-            cy: gcy,
-            r: gr,
-            start_deg: 135.0,
-            sweep_deg: 270.0 * frac,
-            stroke_width: 5.5,
-            color: scheme.secondary,
-        });
-    }
+    draw_m3_circular_progress(
+        list,
+        gcx,
+        gcy,
+        ring_r,
+        135.0,
+        270.0,
+        6.0,
+        frac,
+        scheme.secondary,
+        scheme.secondary_container,
+    );
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::HardDrive,
-        rect: UiRect::new(gcx - 7.0, gcy - 22.0, 14.0, 14.0),
+        rect: UiRect::new(gcx - 7.0, gcy - 24.0, 14.0, 14.0),
         color: scheme.secondary,
     });
     list.push(PaintCommand::Text {
         x: gcx - 28.0,
-        y: gcy - 5.0,
+        y: gcy - 6.0,
         max_width: 56.0,
-        size: 13.5,
+        size: 15.0,
         font: FontRole::UiBold,
         align: TextAlign::Center,
         color: scheme.secondary,
@@ -1853,7 +1936,7 @@ fn draw_perf_storage_card(
     });
     list.push(PaintCommand::Text {
         x: gcx - 28.0,
-        y: gcy + 13.0,
+        y: gcy + 14.0,
         max_width: 56.0,
         size: 10.5,
         font: FontRole::UiRegular,
@@ -1862,57 +1945,97 @@ fn draw_perf_storage_card(
         text: "Used".to_string(),
     });
 
+    let info_x = gcx + ring_r + 14.0;
+    let info_w = (card.x + card.w - info_x - 12.0).max(76.0);
     list.push(PaintCommand::Text {
-        x: card.x + 98.0,
-        y: card.y + 38.0,
-        max_width: card.w - 110.0,
-        size: 13.5,
+        x: info_x,
+        y: gcy - 20.0,
+        max_width: info_w,
+        size: 14.5,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.on_surface,
         text: "Storage".to_string(),
     });
     list.push(PaintCommand::Text {
-        x: card.x + 98.0,
-        y: card.y + 60.0,
-        max_width: card.w - 110.0,
-        size: 11.5,
+        x: info_x,
+        y: gcy + 4.0,
+        max_width: info_w,
+        size: 12.0,
         font: FontRole::Mono,
         align: TextAlign::Left,
         color: scheme.secondary,
         text: format!(
-            "{}/{} GiB",
+            "{} / {} GiB",
             model.telemetry.storage_used_gib, model.telemetry.storage_total_gib
         ),
     });
 
-    let pill = UiRect::new(card.x + 14.0, card.y + card.h - 42.0, card.w - 28.0, 28.0);
+    // Two-piece Caelestia Tonal SplitButton (`SplitButton.qml`)
+    let btn_h = 30.0_f32;
+    let gap = 3.0_f32;
+    let left_w = (card.w - 64.0).clamp(112.0, 176.0);
+    let right_w = btn_h;
+    let total_w = left_w + gap + right_w;
+    let left_x = card.x + (card.w - total_w) * 0.5;
+    let right_x = left_x + left_w + gap;
+    let btn_y = card.y + card.h - btn_h - 14.0;
+
+    // Left main pill (fully rounded outer left, 5px inner right corners)
     list.push(PaintCommand::RoundedRect {
-        rect: pill,
-        radius: 14.0,
+        rect: UiRect::new(left_x, btn_y, left_w, btn_h),
+        radius: btn_h * 0.5,
         squircle: false,
         fill: Some(scheme.secondary_container),
-        stroke: Some((with_alpha(scheme.secondary, 0x44), 1.0)),
+        stroke: None,
+    });
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(left_x + left_w * 0.5, btn_y, left_w * 0.5, btn_h),
+        radius: 5.0,
+        squircle: false,
+        fill: Some(scheme.secondary_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::VectorIcon {
+        kind: IconKind::HardDrive,
+        rect: UiRect::new(left_x + 12.0, btn_y + (btn_h - 13.0) * 0.5, 13.0, 13.0),
+        color: scheme.on_secondary_container,
     });
     list.push(PaintCommand::Text {
-        x: pill.x + 10.0,
-        y: pill.y + 6.5,
-        max_width: pill.w - 34.0,
+        x: left_x + 28.0,
+        y: btn_y + 7.5,
+        max_width: left_w - 36.0,
         size: 11.5,
         font: FontRole::UiBold,
         align: TextAlign::Center,
         color: scheme.on_secondary_container,
         text: model.telemetry.storage_mount.clone(),
     });
-    let chev_x = pill.x + pill.w - 22.0;
-    let chev_y = pill.y + 12.0;
+
+    // Right dropdown chip (5px inner left corners, fully rounded outer right)
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(right_x, btn_y, right_w, btn_h),
+        radius: btn_h * 0.5,
+        squircle: false,
+        fill: Some(scheme.secondary_container),
+        stroke: None,
+    });
+    list.push(PaintCommand::RoundedRect {
+        rect: UiRect::new(right_x, btn_y, right_w * 0.5, btn_h),
+        radius: 5.0,
+        squircle: false,
+        fill: Some(scheme.secondary_container),
+        stroke: None,
+    });
+    let chev_x = right_x + right_w * 0.5 - 4.0;
+    let chev_y = btn_y + btn_h * 0.5 - 2.0;
     list.push(PaintCommand::Line {
         x1: chev_x,
         y1: chev_y,
         x2: chev_x + 4.0,
         y2: chev_y + 4.5,
         color: scheme.on_secondary_container,
-        width: 1.6,
+        width: 1.7,
     });
     list.push(PaintCommand::Line {
         x1: chev_x + 4.0,
@@ -1920,7 +2043,7 @@ fn draw_perf_storage_card(
         x2: chev_x + 8.0,
         y2: chev_y,
         color: scheme.on_secondary_container,
-        width: 1.6,
+        width: 1.7,
     });
 }
 
@@ -1932,79 +2055,81 @@ fn draw_perf_network_card(
 ) {
     list.push(PaintCommand::RoundedRect {
         rect: card,
-        radius: 22.0,
+        radius: 24.0,
         squircle: true,
         fill: Some(scheme.surface_container),
         stroke: None,
     });
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::SwapVert,
-        rect: UiRect::new(card.x + 14.0, card.y + 14.0, 16.0, 16.0),
+        rect: UiRect::new(card.x + 16.0, card.y + 15.0, 16.0, 16.0),
         color: scheme.primary,
     });
     list.push(PaintCommand::Text {
-        x: card.x + 36.0,
-        y: card.y + 13.5,
-        max_width: card.w - 50.0,
-        size: 13.5,
+        x: card.x + 38.0,
+        y: card.y + 14.0,
+        max_width: card.w - 52.0,
+        size: 14.0,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.on_surface,
         text: "Network".to_string(),
     });
 
+    // Floating borderless SparklineItem directly inside card (`NetworkCard.qml`)
     let plot = UiRect::new(
-        card.x + 14.0,
-        card.y + 38.0,
-        card.w - 28.0,
-        (card.h - 108.0).max(36.0),
+        card.x + 16.0,
+        card.y + 42.0,
+        card.w - 32.0,
+        (card.h - 118.0).max(36.0),
     );
-    list.push(PaintCommand::RoundedRect {
-        rect: plot,
-        radius: 10.0,
-        squircle: false,
-        fill: Some(scheme.surface_container_low),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x44), 1.0)),
-    });
     list.push(PaintCommand::Sparkline {
-        rect: UiRect::new(plot.x + 4.0, plot.y + 4.0, plot.w - 8.0, plot.h - 8.0),
+        rect: plot,
         values: model.telemetry.net_down_history.clone(),
         stroke_color: scheme.tertiary,
-        fill_color: with_alpha(scheme.tertiary, 0x3A),
+        fill_color: with_alpha(scheme.tertiary, 0x34),
         stroke_width: 2.0,
     });
     list.push(PaintCommand::Sparkline {
-        rect: UiRect::new(plot.x + 4.0, plot.y + 4.0, plot.w - 8.0, plot.h - 8.0),
+        rect: plot,
         values: model.telemetry.net_up_history.clone(),
         stroke_color: scheme.secondary,
-        fill_color: with_alpha(scheme.secondary, 0x26),
+        fill_color: with_alpha(scheme.secondary, 0x24),
         stroke_width: 1.8,
     });
 
     let stats = [
         (
-            "Down",
+            IconKind::DownloadArrow,
+            "Download",
             model.telemetry.net_down_label.as_str(),
             scheme.tertiary,
         ),
         (
-            "Up",
+            IconKind::UploadArrow,
+            "Upload",
             model.telemetry.net_up_label.as_str(),
             scheme.secondary,
         ),
         (
+            IconKind::HistoryClock,
             "Total",
             model.telemetry.net_total_label.as_str(),
             scheme.on_surface_variant,
         ),
     ];
-    let base_y = card.y + card.h - 60.0;
-    for (i, (label, val, col)) in stats.iter().enumerate() {
+    let base_y = card.y + card.h - 62.0;
+    for (i, (icon, label, val, col)) in stats.iter().enumerate() {
         let ry = base_y + (i as f32) * 18.0;
+        list.push(PaintCommand::VectorIcon {
+            kind: *icon,
+            rect: UiRect::new(card.x + 16.0, ry + 1.0, 13.0, 13.0),
+            color: *col,
+        });
         list.push(PaintCommand::Text {
-            x: card.x + 14.0,
+            x: card.x + 35.0,
             y: ry,
-            max_width: 72.0,
+            max_width: 82.0,
             size: 11.0,
             font: FontRole::UiRegular,
             align: TextAlign::Left,
@@ -2012,9 +2137,9 @@ fn draw_perf_network_card(
             text: (*label).to_string(),
         });
         list.push(PaintCommand::Text {
-            x: card.x + 70.0,
+            x: card.x + 92.0,
             y: ry,
-            max_width: card.w - 84.0,
+            max_width: card.w - 108.0,
             size: 11.0,
             font: FontRole::Mono,
             align: TextAlign::Right,
@@ -2039,14 +2164,14 @@ fn draw_perf_memory_card(
     });
     list.push(PaintCommand::VectorIcon {
         kind: IconKind::MemoryRam,
-        rect: UiRect::new(card.x + 14.0, card.y + 14.0, 16.0, 16.0),
+        rect: UiRect::new(card.x + 16.0, card.y + 15.0, 16.0, 16.0),
         color: scheme.tertiary,
     });
     list.push(PaintCommand::Text {
-        x: card.x + 36.0,
-        y: card.y + 13.5,
-        max_width: card.w - 50.0,
-        size: 13.5,
+        x: card.x + 38.0,
+        y: card.y + 14.0,
+        max_width: card.w - 52.0,
+        size: 14.0,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: scheme.on_surface,
@@ -2055,35 +2180,27 @@ fn draw_perf_memory_card(
 
     let gcx = card.x + card.w * 0.5;
     let gcy = card.y + card.h * 0.54;
-    let gr = (card.h * 0.22).clamp(28.0, 38.0);
-    list.push(PaintCommand::Arc {
-        cx: gcx,
-        cy: gcy,
-        r: gr,
-        start_deg: 135.0,
-        sweep_deg: 270.0,
-        stroke_width: 6.0,
-        color: scheme.surface_container_highest,
-    });
+    let ring_r = (card.h * 0.23).clamp(30.0, 41.0);
     let frac = model.telemetry.ram_frac.clamp(0.0, 1.0);
-    if frac > 0.01 {
-        list.push(PaintCommand::Arc {
-            cx: gcx,
-            cy: gcy,
-            r: gr,
-            start_deg: 135.0,
-            sweep_deg: 270.0 * frac,
-            stroke_width: 6.0,
-            color: scheme.tertiary,
-        });
-    }
+    draw_m3_circular_progress(
+        list,
+        gcx,
+        gcy,
+        ring_r,
+        135.0,
+        270.0,
+        6.0,
+        frac,
+        scheme.tertiary,
+        scheme.secondary_container,
+    );
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mem_pct = (frac * 100.0).round() as u8;
     list.push(PaintCommand::Text {
         x: gcx - 32.0,
         y: gcy - 10.0,
         max_width: 64.0,
-        size: 14.5,
+        size: 15.5,
         font: FontRole::UiBold,
         align: TextAlign::Center,
         color: scheme.tertiary,
@@ -2091,7 +2208,7 @@ fn draw_perf_memory_card(
     });
     list.push(PaintCommand::Text {
         x: gcx - 32.0,
-        y: gcy + 10.0,
+        y: gcy + 11.0,
         max_width: 64.0,
         size: 10.5,
         font: FontRole::UiRegular,
@@ -2103,7 +2220,7 @@ fn draw_perf_memory_card(
         x: card.x + 12.0,
         y: card.y + card.h - 26.0,
         max_width: card.w - 24.0,
-        size: 11.5,
+        size: 12.0,
         font: FontRole::Mono,
         align: TextAlign::Center,
         color: scheme.on_surface,
@@ -2124,27 +2241,35 @@ fn draw_perf_battery_tank(
         rect: tank,
         radius: 20.0,
         squircle: true,
-        fill: Some(scheme.surface_container_high),
-        stroke: Some((with_alpha(scheme.outline_variant, 0x66), 1.0)),
+        fill: Some(scheme.secondary_container),
+        stroke: None,
     });
 
     let frac = (f32::from(model.telemetry.battery_pct) / 100.0).clamp(0.0, 1.0);
     let fill_h = (tank.h * frac).clamp(0.0, tank.h);
     let liquid_top = tank.y + tank.h - fill_h;
     if fill_h > 4.0 {
-        list.push(PaintCommand::GradientRect {
+        list.push(PaintCommand::RoundedRect {
             rect: UiRect::new(tank.x, liquid_top, tank.w, fill_h),
-            radius: 18.0,
+            radius: 20.0,
             squircle: true,
-            start: scheme.secondary,
-            end: scheme.primary,
-            horizontal: false,
+            fill: Some(scheme.secondary),
+            stroke: None,
         });
+        if frac < 0.98 && fill_h > 22.0 {
+            list.push(PaintCommand::RoundedRect {
+                rect: UiRect::new(tank.x, liquid_top, tank.w, (fill_h * 0.45).min(22.0)),
+                radius: 6.0,
+                squircle: false,
+                fill: Some(scheme.secondary),
+                stroke: None,
+            });
+        }
     }
 
-    let header_on_fill = liquid_top < tank.y + 52.0;
+    let header_on_fill = liquid_top < tank.y + 44.0;
     let hdr_icon_col = if header_on_fill {
-        scheme.on_primary
+        scheme.primary_container
     } else {
         scheme.primary
     };
@@ -2163,7 +2288,7 @@ fn draw_perf_battery_tank(
         x: tank.x + 14.0,
         y: tank.y + 38.0,
         max_width: tank.w - 28.0,
-        size: 13.0,
+        size: 12.5,
         font: FontRole::UiBold,
         align: TextAlign::Left,
         color: hdr_text_col,
@@ -2172,12 +2297,12 @@ fn draw_perf_battery_tank(
 
     let footer_on_fill = fill_h >= 54.0;
     let sub_col = if footer_on_fill {
-        scheme.on_primary
+        scheme.secondary_container
     } else {
         scheme.on_surface_variant
     };
     let pct_col = if footer_on_fill {
-        scheme.on_primary
+        scheme.primary_container
     } else {
         scheme.primary
     };
