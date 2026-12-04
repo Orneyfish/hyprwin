@@ -153,7 +153,8 @@ impl Drop for SafeWinEventHook {
 pub struct SafeFileMapping {
     view: MEMORY_MAPPED_VIEW_ADDRESS,
     size: usize,
-    _handle: SafeHandle,
+    #[allow(dead_code)]
+    handle: SafeHandle,
 }
 
 impl SafeFileMapping {
@@ -176,11 +177,7 @@ impl SafeFileMapping {
                 WinError::from_win32()
             )));
         }
-        Ok(Self {
-            view,
-            size,
-            _handle: handle,
-        })
+        Ok(Self { view, size, handle })
     }
 
     /// Returns an immutable byte slice over the mapped view.
@@ -203,7 +200,7 @@ impl fmt::Debug for SafeFileMapping {
         f.debug_struct("SafeFileMapping")
             .field("view", &self.view.Value)
             .field("size", &self.size)
-            .field("handle", &self._handle)
+            .field("handle", &self.handle)
             .finish()
     }
 }

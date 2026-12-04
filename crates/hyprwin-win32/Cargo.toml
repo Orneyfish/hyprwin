@@ -13,6 +13,7 @@ hyprwin-core = { path = "../hyprwin-core" }
 windows = { workspace = true, features = [
     "Win32_Devices_Display",
     "Win32_Storage_FileSystem",
+    "Win32_System_IO",
     "Win32_System_JobObjects",
     "Win32_UI_Accessibility",
 ] }

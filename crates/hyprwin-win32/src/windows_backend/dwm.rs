@@ -65,7 +65,8 @@ pub fn compute_frame_insets(id: WindowId) -> Result<Insets, PlatformError> {
     let hwnd = hwnd_from_id(id)?;
     let mut outer = RECT::default();
     // SAFETY: `outer` is a valid writable `RECT` on the stack.
-    unsafe { GetWindowRect(hwnd, &mut outer) }.map_err(|err| map_win32_window_error(id, &err))?;
+    unsafe { GetWindowRect(hwnd, &raw mut outer) }
+        .map_err(|err| map_win32_window_error(id, &err))?;
 
     let mut extended = RECT::default();
     let size = u32::try_from(size_of::<RECT>()).unwrap_or(16);

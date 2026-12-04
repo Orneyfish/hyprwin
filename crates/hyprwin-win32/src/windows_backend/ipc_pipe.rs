@@ -46,7 +46,7 @@ impl SafeSecurityDescriptor {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 PCWSTR(wide_sddl.as_ptr()),
                 SDDL_REVISION_1,
-                &mut sd,
+                &raw mut sd,
                 None,
             )
         }
@@ -80,7 +80,7 @@ impl Drop for SafeSecurityDescriptor {
         if !self.0.0.is_null() {
             // SAFETY: `self.0.0` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`
             // and is freed exactly once via `LocalFree`.
-            let _ = unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+            let _ = unsafe { LocalFree(HLOCAL(self.0.0)) };
         }
     }
 }
@@ -121,7 +121,7 @@ pub fn create_secure_pipe_server(
             buf_bytes,
             buf_bytes,
             0,
-            Some(&sa),
+            Some(&raw const sa),
         )
     };
     SafeHandle::new(raw).ok_or_else(|| {
@@ -224,7 +224,7 @@ fn write_all(pipe: &SafeHandle, mut buf: &[u8]) -> Result<(), PlatformError> {
     while !buf.is_empty() {
         let mut written: u32 = 0;
         // SAFETY: `pipe.as_raw()` is valid and `buf` / `written` remain live for `WriteFile`.
-        unsafe { WriteFile(pipe.as_raw(), Some(buf), Some(&mut written), None) }
+        unsafe { WriteFile(pipe.as_raw(), Some(buf), Some(&raw mut written), None) }
             .map_err(|err| map_win32_error("WriteFile(pipe)", &err))?;
         if written == 0 {
             return Err(PlatformError::SystemError(
@@ -240,7 +240,7 @@ fn read_exact(pipe: &SafeHandle, mut buf: &mut [u8]) -> Result<(), PlatformError
     while !buf.is_empty() {
         let mut read_bytes: u32 = 0;
         // SAFETY: `pipe.as_raw()` is valid and `buf` / `read_bytes` remain live for `ReadFile`.
-        unsafe { ReadFile(pipe.as_raw(), Some(buf), Some(&mut read_bytes), None) }
+        unsafe { ReadFile(pipe.as_raw(), Some(buf), Some(&raw mut read_bytes), None) }
             .map_err(|err| map_win32_error("ReadFile(pipe)", &err))?;
         if read_bytes == 0 {
             return Err(PlatformError::SystemError(

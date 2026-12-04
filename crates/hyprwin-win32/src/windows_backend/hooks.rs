@@ -215,14 +215,14 @@ fn keyboard_hook_thread_main(tx: &mpsc::SyncSender<Result<u32, String>>) {
     loop {
         // SAFETY: `msg` is a valid stack `MSG` struct; `GetMessageW` blocks until a message or
         // `WM_QUIT` arrives (returns 0 on `WM_QUIT`, -1 on error).
-        let status = unsafe { GetMessageW(&mut msg, None::<&HWND>, 0, 0) };
+        let status = unsafe { GetMessageW(&raw mut msg, None::<&HWND>, 0, 0) };
         if status.0 <= 0 {
             break;
         }
         // SAFETY: `msg` was populated by `GetMessageW`.
         unsafe {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            let _ = TranslateMessage(&raw const msg);
+            DispatchMessageW(&raw const msg);
         }
     }
 }
@@ -320,7 +320,7 @@ impl EventPump {
         let mut msg = MSG::default();
         // SAFETY: Drains already-queued thread messages (`WinEvent` callbacks, `WM_HOTKEY`)
         // without blocking.
-        while unsafe { PeekMessageW(&mut msg, None::<&HWND>, 0, 0, PM_REMOVE) }.as_bool() {
+        while unsafe { PeekMessageW(&raw mut msg, None::<&HWND>, 0, 0, PM_REMOVE) }.as_bool() {
             if msg.message == WM_HOTKEY {
                 out.push(PlatformEvent::HotkeyTriggered(
                     "CTRL+ALT+Backspace".to_string(),
@@ -330,8 +330,8 @@ impl EventPump {
             }
             // SAFETY: `msg` was retrieved by `PeekMessageW`.
             unsafe {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+                let _ = TranslateMessage(&raw const msg);
+                DispatchMessageW(&raw const msg);
             }
         }
 
@@ -390,7 +390,6 @@ fn translate_win_event(event_id: u32, hwnd_raw: u64) -> Option<PlatformEvent> {
             let win = snapshot_window(id).ok()?;
             Some(PlatformEvent::WindowCreated(win))
         }
-        EVENT_OBJECT_CLOAKED => None,
         _ => None,
     }
 }
@@ -400,12 +399,12 @@ fn snapshot_window(id: WindowId) -> Result<PlatformWindow, PlatformError> {
     let mut pid: u32 = 0;
     // SAFETY: `hwnd` was validated non-null and `pid` is a valid stack out-pointer.
     unsafe {
-        let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let _ = GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
     }
 
     let mut rect = RECT::default();
     // SAFETY: `rect` is a valid writable `RECT` on the stack.
-    unsafe { GetWindowRect(hwnd, &mut rect) }
+    unsafe { GetWindowRect(hwnd, &raw mut rect) }
         .map_err(|err| map_win32_error("GetWindowRect", &err))?;
     let outer_rect = PhysicalRect::new(
         rect.left,

@@ -1,23 +1,15 @@
 //! End-to-end integration tests for [`CompositorEngine`] and local Unix-socket IPC transport.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use hyprwin::compositor::{CompositorEngine, CompositorError};
-use hyprwin::ipc_transport::{
-    IpcSocketListener, TransportError, read_frame, send_request_over_socket, serve_one_or_until,
-};
 use hyprwin_core::{
-    ConnectedMonitor, DispatchCommand, DrawerTarget, IdleAction, Insets, IpcEvent, IpcRequest,
-    IpcResponse, MAX_IPC_FRAME_BYTES, MonitorId, PhysicalRect, ShellConfig, WindowId, WorkspaceId,
+    ConnectedMonitor, DispatchCommand, IdleAction, Insets, IpcEvent, IpcRequest, IpcResponse,
+    MonitorId, PhysicalRect, ShellConfig, WindowId, WorkspaceId,
 };
 use hyprwin_lua::{ConfigLoader, DEFAULT_EVAL_TIMEOUT, HyprConfig};
 use hyprwin_win32::{MockBackend, PlatformEvent, PlatformWindow};
 
 const BASE_HYPRLAND_LUA: &str = include_str!("../../../configs/base/hyprland.lua");
 const BASE_SHELL_JSON: &str = include_str!("../../../configs/base/shell.json");
-
-static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
 
 fn make_window(
     id: u64,
@@ -276,122 +268,136 @@ fn special_workspace_toggle_fullscreen_floating_cycle_and_idle_flow() -> Result<
 }
 
 #[cfg(unix)]
-#[test]
-fn unix_socket_ipc_roundtrip_and_oversized_frame_rejection()
--> Result<(), Box<dyn std::error::Error>> {
+mod unix_ipc_tests {
     use std::io::Write;
     use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let seq = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let sock_dir = std::env::temp_dir().join(format!(
-        "hyprwin_ipc_int_{}_{unique}_{seq}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&sock_dir)?;
-    let sock_path = sock_dir.join("daemon.sock");
+    use hyprwin::ipc_transport::{
+        IpcSocketListener, TransportError, read_frame, send_request_over_socket, serve_one_or_until,
+    };
+    use hyprwin_core::{DrawerTarget, MAX_IPC_FRAME_BYTES};
 
-    let (hypr, shell) = load_base_configs()?;
-    let engine = Arc::new(Mutex::new(CompositorEngine::new(
-        hypr,
-        shell,
-        MockBackend::with_default_monitors(),
-    )?));
-    let engine_srv = Arc::clone(&engine);
+    use super::*;
 
-    let listener = IpcSocketListener::bind(&sock_path)?;
-    let stop = AtomicBool::new(false);
-    let server_handle = std::thread::spawn(move || -> Result<usize, TransportError> {
-        serve_one_or_until(&listener, Some(6), &stop, |req| {
-            let Ok(mut guard) = engine_srv.lock() else {
-                return IpcResponse::Error("compositor mutex poisoned".to_string());
-            };
-            match guard.handle_ipc_request(req) {
-                Ok(resp) => resp,
-                Err(err) => IpcResponse::Error(err.to_string()),
+    static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn unix_socket_ipc_roundtrip_and_oversized_frame_rejection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let seq = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let sock_dir = std::env::temp_dir().join(format!(
+            "hyprwin_ipc_int_{}_{unique}_{seq}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&sock_dir)?;
+        let sock_path = sock_dir.join("daemon.sock");
+
+        let (hypr, shell) = load_base_configs()?;
+        let engine = Arc::new(Mutex::new(CompositorEngine::new(
+            hypr,
+            shell,
+            MockBackend::with_default_monitors(),
+        )?));
+        let engine_srv = Arc::clone(&engine);
+
+        let listener = IpcSocketListener::bind(&sock_path)?;
+        let stop = AtomicBool::new(false);
+        let server_handle = std::thread::spawn(move || -> Result<usize, TransportError> {
+            serve_one_or_until(&listener, Some(6), &stop, |req| {
+                let Ok(mut guard) = engine_srv.lock() else {
+                    return IpcResponse::Error("compositor mutex poisoned".to_string());
+                };
+                match guard.handle_ipc_request(req) {
+                    Ok(resp) => resp,
+                    Err(err) => IpcResponse::Error(err.to_string()),
+                }
+            })
+        });
+
+        // 1. Ping
+        let ping_resp = send_request_over_socket(&sock_path, &IpcRequest::Ping)?;
+        assert_eq!(ping_resp, IpcResponse::Ack("pong".to_string()));
+
+        // 2. QueryMonitors
+        let mon_resp = send_request_over_socket(&sock_path, &IpcRequest::QueryMonitors)?;
+        match mon_resp {
+            IpcResponse::Monitors(monitors) => {
+                assert_eq!(monitors.len(), 2);
+                assert_eq!(monitors[0].id, MonitorId(1));
+                assert_eq!(monitors[0].active_workspace, 1);
             }
-        })
-    });
-
-    // 1. Ping
-    let ping_resp = send_request_over_socket(&sock_path, &IpcRequest::Ping)?;
-    assert_eq!(ping_resp, IpcResponse::Ack("pong".to_string()));
-
-    // 2. QueryMonitors
-    let mon_resp = send_request_over_socket(&sock_path, &IpcRequest::QueryMonitors)?;
-    match mon_resp {
-        IpcResponse::Monitors(monitors) => {
-            assert_eq!(monitors.len(), 2);
-            assert_eq!(monitors[0].id, MonitorId(1));
-            assert_eq!(monitors[0].active_workspace, 1);
+            other => return Err(format!("unexpected QueryMonitors response: {other:?}").into()),
         }
-        other => return Err(format!("unexpected QueryMonitors response: {other:?}").into()),
-    }
 
-    // 3. FocusWorkspace(3)
-    let ws_resp = send_request_over_socket(
-        &sock_path,
-        &IpcRequest::Dispatch(DispatchCommand::FocusWorkspace(3)),
-    )?;
-    assert_eq!(ws_resp, IpcResponse::Ack("focused workspace 3".to_string()));
+        // 3. FocusWorkspace(3)
+        let ws_resp = send_request_over_socket(
+            &sock_path,
+            &IpcRequest::Dispatch(DispatchCommand::FocusWorkspace(3)),
+        )?;
+        assert_eq!(ws_resp, IpcResponse::Ack("focused workspace 3".to_string()));
 
-    // 4. ToggleDrawer(Bar)
-    let drawer_resp =
-        send_request_over_socket(&sock_path, &IpcRequest::ToggleDrawer(DrawerTarget::Bar))?;
-    assert_eq!(
-        drawer_resp,
-        IpcResponse::Ack("drawer Bar open=true".to_string())
-    );
+        // 4. ToggleDrawer(Bar)
+        let drawer_resp =
+            send_request_over_socket(&sock_path, &IpcRequest::ToggleDrawer(DrawerTarget::Bar))?;
+        assert_eq!(
+            drawer_resp,
+            IpcResponse::Ack("drawer Bar open=true".to_string())
+        );
 
-    // 5. Oversized > MAX_IPC_FRAME_BYTES frame rejection over live Unix socket
-    {
-        let mut raw_stream = UnixStream::connect(&sock_path)?;
-        let oversized_len = u32::try_from(MAX_IPC_FRAME_BYTES + 1)?;
-        raw_stream.write_all(&oversized_len.to_le_bytes())?;
-        raw_stream.flush()?;
-        let err_resp: IpcResponse = read_frame(&mut raw_stream)?;
-        match err_resp {
-            IpcResponse::Error(msg) => {
-                assert!(
-                    msg.contains("exceeds maximum"),
-                    "expected FrameTooLarge message, got: {msg}"
-                );
-            }
-            other => {
-                return Err(
-                    format!("expected Error response for oversized frame, got {other:?}").into(),
-                );
+        // 5. Oversized > MAX_IPC_FRAME_BYTES frame rejection over live Unix socket
+        {
+            let mut raw_stream = UnixStream::connect(&sock_path)?;
+            let oversized_len = u32::try_from(MAX_IPC_FRAME_BYTES + 1)?;
+            raw_stream.write_all(&oversized_len.to_le_bytes())?;
+            raw_stream.flush()?;
+            let err_resp: IpcResponse = read_frame(&mut raw_stream)?;
+            match err_resp {
+                IpcResponse::Error(msg) => {
+                    assert!(
+                        msg.contains("exceeds maximum"),
+                        "expected FrameTooLarge message, got: {msg}"
+                    );
+                }
+                other => {
+                    return Err(format!(
+                        "expected Error response for oversized frame, got {other:?}"
+                    )
+                    .into());
+                }
             }
         }
+
+        // 6. Server remains healthy after oversized frame rejection
+        let final_ping = send_request_over_socket(&sock_path, &IpcRequest::Ping)?;
+        assert_eq!(final_ping, IpcResponse::Ack("pong".to_string()));
+
+        let served = server_handle
+            .join()
+            .map_err(|_| "server thread panicked")??;
+        assert_eq!(served, 6);
+
+        {
+            let mut guard = engine.lock().map_err(|_| "compositor mutex poisoned")?;
+            assert_eq!(guard.workspaces().active_workspace(MonitorId(1)), 3);
+            assert!(guard.shell_state().is_drawer_open(DrawerTarget::Bar));
+            let events = guard.drain_events();
+            assert!(events.contains(&IpcEvent::WorkspaceChanged {
+                monitor: MonitorId(1),
+                workspace: 3,
+            }));
+            assert!(events.contains(&IpcEvent::DrawerToggled {
+                drawer: DrawerTarget::Bar,
+                open: true,
+            }));
+        }
+
+        let _ = std::fs::remove_dir_all(&sock_dir);
+        Ok(())
     }
-
-    // 6. Server remains healthy after oversized frame rejection
-    let final_ping = send_request_over_socket(&sock_path, &IpcRequest::Ping)?;
-    assert_eq!(final_ping, IpcResponse::Ack("pong".to_string()));
-
-    let served = server_handle
-        .join()
-        .map_err(|_| "server thread panicked")??;
-    assert_eq!(served, 6);
-
-    {
-        let mut guard = engine.lock().map_err(|_| "compositor mutex poisoned")?;
-        assert_eq!(guard.workspaces().active_workspace(MonitorId(1)), 3);
-        assert!(guard.shell_state().is_drawer_open(DrawerTarget::Bar));
-        let events = guard.drain_events();
-        assert!(events.contains(&IpcEvent::WorkspaceChanged {
-            monitor: MonitorId(1),
-            workspace: 3,
-        }));
-        assert!(events.contains(&IpcEvent::DrawerToggled {
-            drawer: DrawerTarget::Bar,
-            open: true,
-        }));
-    }
-
-    let _ = std::fs::remove_dir_all(&sock_dir);
-    Ok(())
 }

@@ -5,6 +5,7 @@ members = [
     "crates/hyprwin-lua",
     "crates/hyprwin-win32",
     "crates/hyprwin",
+    "crates/hyprwin-shell",
 ]
 
 [workspace.package]
@@ -21,6 +22,8 @@ serde_json = "1"
 regex-lite = "0.1"
 mlua = { version = "0.10", features = ["lua54", "vendored"] }
 mimalloc = "0.1"
+tiny-skia = "0.11"
+ab_glyph = "0.2"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

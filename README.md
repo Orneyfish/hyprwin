@@ -17,6 +17,7 @@ Native Rust port of **Hyprland**, its **Lua (`hl.*`) configuration DSL**, and th
 | `hyprwin-lua` | Hyprland Lua (`hl.*`) schema, base-setup defaults, validation, compile-at-load IPC peephole optimizer, and planned `mlua` Lua 5.4 worker. |
 | `hyprwin-win32` | OS abstraction trait (`PlatformBackend`), shared-memory `CloakLedger`, `PlatformEvent` stream, deterministic `MockBackend` pathology simulator, and `#[cfg(target_os = "windows")]` Win32/DWM implementation boundary. |
 | `hyprwin` | Unified multi-mode binary (`--watchdog`, `--daemon`, `--check-config`, `--dump-defaults`, and CLI client). |
+| `hyprwin-shell` | Caelestia-style desktop shell (Left Bar, Top Dashboard, Bottom-Right Quick Access Toggles, Fuzzy Launcher, OSD) with Windows D3D11/D2D/DirectComposition backend & `tiny-skia` preview rasterizer. |
 
 ## Verification Commands
 
@@ -27,15 +28,17 @@ cargo fmt --all -- --check
 # Lint (strict workspace clippy)
 cargo clippy --workspace --all-targets -- -D warnings
 
+# Cross-check Windows MSVC target (including DWM, hooks, pipes, D3D11/DComp)
+cargo xwin clippy --target x86_64-pc-windows-msvc --workspace --all-targets -- -D warnings
+
 # Run all unit & integration tests
 cargo test --workspace
 
 # Validate baseline configuration, monitor resolution, idle machine, & watchdog recovery
 cargo run -p hyprwin -- --check-config
 
-# Parse shell & compositor IPC commands
-cargo run -p hyprwin -- drawers toggle bar
-cargo run -p hyprwin -- dispatch workspace 2
+# Validate Caelestia UI shell layout & render 1920x1080 preview
+cargo run -p hyprwin-shell -- --check-ui
 ```
 
 ## Documentation

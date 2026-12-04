@@ -127,7 +127,11 @@ fn query_display_config_map() -> Result<HashMap<String, DisplayConfigMatch>, Pla
         let mut mode_count: u32 = 0;
         // SAFETY: `path_count` and `mode_count` are valid out-pointers on the stack.
         let size_err = unsafe {
-            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+            GetDisplayConfigBufferSizes(
+                QDC_ONLY_ACTIVE_PATHS,
+                &raw mut path_count,
+                &raw mut mode_count,
+            )
         };
         if size_err != ERROR_SUCCESS {
             return Err(PlatformError::SystemError(format!(
@@ -144,9 +148,9 @@ fn query_display_config_map() -> Result<HashMap<String, DisplayConfigMatch>, Pla
         let query_err = unsafe {
             QueryDisplayConfig(
                 QDC_ONLY_ACTIVE_PATHS,
-                &mut path_count,
+                &raw mut path_count,
                 paths.as_mut_ptr(),
-                &mut mode_count,
+                &raw mut mode_count,
                 modes.as_mut_ptr(),
                 None,
             )
@@ -206,7 +210,7 @@ fn query_source_gdi_name(path: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
     };
     // SAFETY: `source_name.header` has the exact `size` and `type` expected by
     // `DisplayConfigGetDeviceInfo` for `DISPLAYCONFIG_SOURCE_DEVICE_NAME`.
-    let status = unsafe { DisplayConfigGetDeviceInfo(&mut source_name.header) };
+    let status = unsafe { DisplayConfigGetDeviceInfo(&raw mut source_name.header) };
     if status != 0 {
         return None;
     }
@@ -226,7 +230,7 @@ fn query_target_friendly_name(path: &DISPLAYCONFIG_PATH_INFO) -> Option<String> 
     };
     // SAFETY: `target_name.header` has the exact `size` and `type` expected by
     // `DisplayConfigGetDeviceInfo` for `DISPLAYCONFIG_TARGET_DEVICE_NAME`.
-    let status = unsafe { DisplayConfigGetDeviceInfo(&mut target_name.header) };
+    let status = unsafe { DisplayConfigGetDeviceInfo(&raw mut target_name.header) };
     if status != 0 {
         return None;
     }
@@ -262,7 +266,7 @@ unsafe extern "system" fn enum_monitor_proc(
     info.monitorInfo.cbSize = u32::try_from(size_of::<MONITORINFOEXW>()).unwrap_or(0);
     // SAFETY: `hmonitor` was provided by `EnumDisplayMonitors` and `info.monitorInfo.cbSize`
     // matches `size_of::<MONITORINFOEXW>()`.
-    let got_info = unsafe { GetMonitorInfoW(hmonitor, &mut info.monitorInfo) };
+    let got_info = unsafe { GetMonitorInfoW(hmonitor, &raw mut info.monitorInfo) };
     if !got_info.as_bool() {
         return BOOL(1);
     }
@@ -275,7 +279,8 @@ unsafe extern "system" fn enum_monitor_proc(
     let mut dpi_x: u32 = 96;
     let mut dpi_y: u32 = 96;
     // SAFETY: `hmonitor` is valid and `dpi_x` / `dpi_y` are stack-allocated out-pointers.
-    let dpi_ok = unsafe { GetDpiForMonitor(hmonitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+    let dpi_ok =
+        unsafe { GetDpiForMonitor(hmonitor, MDT_EFFECTIVE_DPI, &raw mut dpi_x, &raw mut dpi_y) };
     let dpi_scale = if dpi_ok.is_ok() && dpi_x > 0 {
         let clamped = u16::try_from(dpi_x).unwrap_or(96);
         f32::from(clamped) / 96.0
@@ -292,7 +297,7 @@ unsafe extern "system" fn enum_monitor_proc(
         EnumDisplaySettingsW(
             PCWSTR(info.szDevice.as_ptr()),
             ENUM_CURRENT_SETTINGS,
-            &mut devmode,
+            &raw mut devmode,
         )
     };
     let fallback_refresh_mhz = if has_mode.as_bool() && devmode.dmDisplayFrequency > 0 {
