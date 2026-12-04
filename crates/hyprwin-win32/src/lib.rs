@@ -323,9 +323,9 @@ mod tests {
 
         let restored = backend.simulate_watchdog_crash_recovery();
         assert_eq!(restored, 2);
-        assert!(backend.cloaked.is_empty());
+        assert_eq!(backend.cloaked, HashSet::new());
         assert!(backend.ledger.is_empty());
-        assert!(backend.work_areas.is_empty());
+        assert_eq!(backend.work_areas, HashMap::new());
         Ok(())
     }
 

@@ -198,7 +198,7 @@ fn minimize_toggle_stack_reload_preserving_windows_and_shutdown_uncloak_all()
     // Window 202 is still cloaked on the minimize stack; ShutdownRequested must uncloak all
     assert!(engine.backend().cloaked.contains(&WindowId(202)));
     engine.handle_platform_event(PlatformEvent::ShutdownRequested)?;
-    assert!(engine.backend().cloaked.is_empty());
+    assert_eq!(engine.backend().cloaked, std::collections::HashSet::new());
     assert!(engine.backend().ledger.is_empty());
     Ok(())
 }

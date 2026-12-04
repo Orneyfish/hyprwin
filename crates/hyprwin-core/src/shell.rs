@@ -724,7 +724,7 @@ mod tests {
 
         // Subsequent poll at higher idle time does not re-fire DpmsOff.
         machine.advance(700, true, false, false, &mut actions);
-        assert!(actions.is_empty());
+        assert_eq!(actions, Vec::new());
 
         // User wakes machine -> emits DpmsOn and resets stage flags.
         assert_eq!(machine.on_user_activity(), Some(IdleAction::DpmsOn));
