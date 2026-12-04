@@ -1,5 +1,5 @@
 //! `DWM` window cloaking, extended frame border calculation, native rounded borders,
-//! and non-blocking `BeginDeferWindowPos` / `SWP_ASYNCWINDOWPOS` placement.
+//! and atomic `BeginDeferWindowPos` / `DeferWindowPos` / `EndDeferWindowPos` placement.
 
 use std::mem::size_of;
 use std::ptr;
@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetWindowRect, IsHungAppWindow,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_NOACTIVATE, SWP_NOZORDER,
 };
 
 use super::{hwnd_from_id, map_win32_window_error};
@@ -172,7 +172,7 @@ pub fn is_hung_window(id: WindowId) -> Result<bool, PlatformError> {
 }
 
 /// Atomically repositions non-hung windows via `BeginDeferWindowPos` / `DeferWindowPos` /
-/// `EndDeferWindowPos` with `SWP_ASYNCWINDOWPOS`.
+/// `EndDeferWindowPos` with `SWP_NOZORDER | SWP_NOACTIVATE`.
 ///
 /// Hung windows (`IsHungAppWindow`) are skipped cleanly so they never stall the compositor thread.
 ///
@@ -199,7 +199,7 @@ pub fn apply_window_rects(placements: &[(WindowId, PhysicalRect)]) -> Result<(),
     let mut hdwp = unsafe { BeginDeferWindowPos(count) }
         .map_err(|err| PlatformError::SystemError(format!("BeginDeferWindowPos: {err}")))?;
 
-    let flags = SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE;
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
     for (id, hwnd, rect) in responsive {
         let width = i32::try_from(rect.width).unwrap_or(i32::MAX);
         let height = i32::try_from(rect.height).unwrap_or(i32::MAX);
@@ -221,7 +221,7 @@ pub fn apply_window_rects(placements: &[(WindowId, PhysicalRect)]) -> Result<(),
     }
 
     // SAFETY: `hdwp` is valid and all `DeferWindowPos` calls succeeded; `EndDeferWindowPos`
-    // commits the batch asynchronously (`SWP_ASYNCWINDOWPOS`) and releases `hdwp`.
+    // commits the atomic batch placement and releases `hdwp`.
     unsafe { EndDeferWindowPos(hdwp) }
         .map_err(|err| PlatformError::SystemError(format!("EndDeferWindowPos: {err}")))
 }
