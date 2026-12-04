@@ -122,8 +122,14 @@ fn windows_live_dwm_window_lifecycle() -> Result<(), String> {
     pump_messages(guard.0);
     let win_id = WindowId(guard.0.0 as usize as u64);
 
-    let insets = dwm::compute_frame_insets(win_id).map_err(|e| e.to_string())?;
-    let ext = dwm::extended_frame_rect(win_id).map_err(|e| e.to_string())?;
+    let insets = dwm::compute_frame_insets(win_id)
+        .map_err(|e| format!("compute_frame_insets failed: {e}"))?;
+    let ext =
+        dwm::extended_frame_rect(win_id).map_err(|e| format!("extended_frame_rect failed: {e}"))?;
+    println!(
+        "compute_frame_insets={insets:?}, extended={}x{}",
+        ext.width, ext.height
+    );
     if ext.width == 0 || ext.height == 0 {
         return Err(format!(
             "extended_frame_rect returned empty dims {}x{}",
@@ -131,19 +137,31 @@ fn windows_live_dwm_window_lifecycle() -> Result<(), String> {
         ));
     }
 
-    if dwm::is_hung_window(win_id).map_err(|e| e.to_string())? {
+    if dwm::is_hung_window(win_id).map_err(|e| format!("is_hung_window failed: {e}"))? {
         return Err("fresh test window unexpectedly reported as hung".to_string());
     }
-    if dwm::is_cloaked_by_shell(win_id).map_err(|e| e.to_string())? {
+    if dwm::is_cloaked_by_shell(win_id).map_err(|e| format!("is_cloaked_by_shell failed: {e}"))? {
         return Err("top-level test window unexpectedly marked DWM_CLOAKED_SHELL".to_string());
     }
 
-    dwm::set_window_rounded_corners(win_id).map_err(|e| e.to_string())?;
-    dwm::set_window_border_color(win_id, dwm::rgb_to_colorref(0xb4, 0xbe, 0xfe))
-        .map_err(|e| e.to_string())?;
+    match dwm::set_window_rounded_corners(win_id) {
+        Ok(()) => println!("set_window_rounded_corners: ok"),
+        Err(e) if e.to_string().contains("0x80070057") => {
+            println!("set_window_rounded_corners: skipped (E_INVALIDARG on Server/basic DWM: {e})");
+        }
+        Err(e) => return Err(format!("set_window_rounded_corners failed: {e}")),
+    }
+    match dwm::set_window_border_color(win_id, dwm::rgb_to_colorref(0xb4, 0xbe, 0xfe)) {
+        Ok(()) => println!("set_window_border_color: ok"),
+        Err(e) if e.to_string().contains("0x80070057") => {
+            println!("set_window_border_color: skipped (E_INVALIDARG on Server/basic DWM: {e})");
+        }
+        Err(e) => return Err(format!("set_window_border_color failed: {e}")),
+    }
 
     let target = PhysicalRect::new(110, 90, 500, 360);
-    dwm::apply_window_rects(&[(win_id, target)]).map_err(|e| e.to_string())?;
+    dwm::apply_window_rects(&[(win_id, target)])
+        .map_err(|e| format!("apply_window_rects failed: {e}"))?;
     pump_messages(guard.0);
 
     let mut actual = RECT::default();
@@ -158,9 +176,16 @@ fn windows_live_dwm_window_lifecycle() -> Result<(), String> {
             actual.left, actual.top, actual_w, actual_h
         ));
     }
+    println!(
+        "apply_window_rects: verified ({}, {}, {}x{})",
+        actual.left, actual.top, actual_w, actual_h
+    );
 
-    dwm::set_window_cloaked(win_id, true).map_err(|e| e.to_string())?;
-    dwm::set_window_cloaked(win_id, false).map_err(|e| e.to_string())?;
+    dwm::set_window_cloaked(win_id, true)
+        .map_err(|e| format!("set_window_cloaked(true) failed: {e}"))?;
+    dwm::set_window_cloaked(win_id, false)
+        .map_err(|e| format!("set_window_cloaked(false) failed: {e}"))?;
+    println!("set_window_cloaked(true/false): ok");
 
     println!(
         "DWM lifecycle OK (insets={:?}, extended={}x{})",
