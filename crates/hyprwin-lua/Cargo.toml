@@ -8,6 +8,7 @@ description = "Hyprland Lua DSL (hl.*) configuration schema, defaults, and loade
 
 [dependencies]
 hyprwin-core = { path = "../hyprwin-core" }
+mlua = { workspace = true }
 
 [lints]
 workspace = true
