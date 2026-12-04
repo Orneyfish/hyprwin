@@ -1,11 +1,13 @@
 //! Platform-independent core geometry, physical/logical pixel separation, and dynamic monitor layout resolution.
 
+use serde::{Deserialize, Serialize};
+
 /// Opaque monitor identifier backed by OS adapter+target LUID on Windows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MonitorId(pub u64);
 
 /// Axis-aligned rectangle in physical virtual-screen pixels (Win32 `SetWindowPos` / `rcMonitor` space).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PhysicalRect {
     /// Left edge X coordinate in virtual screen space.
     pub x: i32,
@@ -76,7 +78,7 @@ impl PhysicalRect {
 }
 
 /// Axis-aligned rectangle in DPI-independent logical pixels (DIPs).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct LogicalRect {
     pub x: f32,
     pub y: f32,
@@ -141,7 +143,7 @@ fn clamp_f64_to_i32(v: f64) -> i32 {
 }
 
 /// Edge insets in physical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Insets {
     pub top: u32,
     pub right: u32,

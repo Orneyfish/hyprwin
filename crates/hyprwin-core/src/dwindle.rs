@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::geometry::{Insets, PhysicalRect};
 
 /// Opaque platform-independent identifier for a managed window (`HWND` value on Windows).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WindowId(pub u64);
 
 /// Handle to a node inside a [`DwindleTree`].

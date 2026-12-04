@@ -6,5 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "Platform-independent geometry, color, bezier curves, arena Dwindle BSP tiling, and workspace manager"
 
+[dependencies]
+regex-lite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
 [lints]
 workspace = true
