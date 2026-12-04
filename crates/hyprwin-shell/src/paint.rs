@@ -3,6 +3,8 @@
 
 use hyprwin_core::Rgba;
 
+use crate::state::ComponentId;
+
 /// Logical 2D rectangle in shell DIP coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiRect {
@@ -16,6 +18,16 @@ impl UiRect {
     /// Creates a new UI rectangle.
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
+    }
+
+    /// Returns `true` if `(x, y)` lies inside `self` (inclusive).
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
+    }
+
+    /// Returns the center point `(cx, cy)` of `self`.
+    pub fn center(self) -> (f32, f32) {
+        (self.x + self.w * 0.5, self.y + self.h * 0.5)
     }
 
     /// Returns `true` if `self` and `other` overlap with positive area.
@@ -48,11 +60,13 @@ pub enum IconKind {
     GameMode,
     Dnd,
     Volume,
+    VolumeMuted,
     Battery,
     Lock,
     Power,
     Search,
     Play,
+    Pause,
     Prev,
     Next,
     Terminal,
@@ -150,7 +164,16 @@ pub struct PanelRegion {
     pub rect: UiRect,
 }
 
-/// Complete frame display list plus named panel bounds for invariant checking.
+/// Interactive or inspectable sub-component hitbox within a named panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ComponentRegion {
+    pub id: ComponentId,
+    pub panel: &'static str,
+    pub rect: UiRect,
+    pub interactive: bool,
+}
+
+/// Complete frame display list plus named panel and component bounds for invariant checking & hit-testing.
 #[derive(Debug, Clone, Default)]
 pub struct PaintList {
     pub width: u32,
@@ -162,6 +185,7 @@ pub struct PaintList {
     pub glow_warm: Rgba,
     pub commands: Vec<PaintCommand>,
     pub panels: Vec<PanelRegion>,
+    pub components: Vec<ComponentRegion>,
 }
 
 impl PaintList {
@@ -177,6 +201,7 @@ impl PaintList {
             glow_warm: Rgba::new(0xfb, 0x71, 0x85, 0x2C),
             commands: Vec::with_capacity(320),
             panels: Vec::with_capacity(8),
+            components: Vec::with_capacity(64),
         }
     }
 
@@ -188,5 +213,34 @@ impl PaintList {
     /// Registers a named top-level shell panel region for overlap checks.
     pub fn register_panel(&mut self, name: &'static str, rect: UiRect) {
         self.panels.push(PanelRegion { name, rect });
+    }
+
+    /// Registers a named UI component hitbox inside `panel`.
+    pub fn register_component(
+        &mut self,
+        id: ComponentId,
+        panel: &'static str,
+        rect: UiRect,
+        interactive: bool,
+    ) {
+        self.components.push(ComponentRegion {
+            id,
+            panel,
+            rect,
+            interactive,
+        });
+    }
+
+    /// Finds the registered region for `id`.
+    pub fn find_component(&self, id: ComponentId) -> Option<&ComponentRegion> {
+        self.components.iter().find(|c| c.id == id)
+    }
+
+    /// Returns the topmost interactive [`ComponentRegion`] containing `(x, y)`.
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<&ComponentRegion> {
+        self.components
+            .iter()
+            .rev()
+            .find(|c| c.interactive && c.rect.contains(x, y))
     }
 }

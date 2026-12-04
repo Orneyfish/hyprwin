@@ -5,9 +5,20 @@ pub mod d2d_backend;
 pub mod layout;
 pub mod paint;
 pub mod raster;
+pub mod state;
 pub mod theme;
+pub mod verify;
 
-pub use layout::{SceneMode, build_scene, validate_layout_bounds};
-pub use paint::{FontRole, IconKind, PaintCommand, PaintList, PanelRegion, TextAlign, UiRect};
+pub use layout::{
+    SceneMode, build_scene, build_scene_with_model, validate_components, validate_layout_bounds,
+};
+pub use paint::{
+    ComponentRegion, FontRole, IconKind, PaintCommand, PaintList, PanelRegion, TextAlign, UiRect,
+};
 pub use raster::{FontSet, RasterError, rasterize_paint_list, render_to_png_file};
+pub use state::{
+    AppBadgeRole, ComponentAction, ComponentId, DashboardTab, LauncherApp, MediaState, MediaTrack,
+    ShellModel, TelemetryState,
+};
 pub use theme::{CaelestiaScheme, SchemeError};
+pub use verify::{ComponentCheckReport, run_component_test_suite};

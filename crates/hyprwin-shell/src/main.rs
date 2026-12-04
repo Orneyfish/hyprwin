@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 use hyprwin_core::ShellConfig;
 use hyprwin_shell::{
-    CaelestiaScheme, FontSet, SceneMode, build_scene, render_to_png_file, validate_layout_bounds,
+    CaelestiaScheme, FontSet, SceneMode, build_scene, render_to_png_file, run_component_test_suite,
+    validate_layout_bounds,
 };
 
 #[cfg(target_os = "windows")]
@@ -27,6 +28,13 @@ fn main() -> ExitCode {
             }
             Err(err) => {
                 eprintln!("UI check failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("--test-components") => match run_test_components() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("component verification failed: {err}");
                 ExitCode::FAILURE
             }
         },
@@ -57,6 +65,7 @@ fn print_usage() {
         "hyprwin-shell {} — Caelestia native shell\n\
          Usage:\n  \
            hyprwin-shell --check-ui\n  \
+           hyprwin-shell --test-components\n  \
            hyprwin-shell --render-preview <out.png> [--scene full|clean] [--theme twilight|espresso] [--width 1920] [--height 1080] [--scheme <path>] [--font <ui.ttf>] [--font-bold <ui-bold.ttf>] [--font-mono <mono.ttf>]",
         env!("CARGO_PKG_VERSION")
     );
@@ -74,6 +83,18 @@ fn run_check_ui() -> Result<String, String> {
         full.commands.len(),
         clean.commands.len()
     ))
+}
+
+fn run_test_components() -> Result<(), String> {
+    let reports = run_component_test_suite()?;
+    for rep in &reports {
+        println!("[PASS] {}: {}", rep.name, rep.detail);
+    }
+    println!(
+        "ok: all {} component test groups passed (0 overlaps)",
+        reports.len()
+    );
+    Ok(())
 }
 
 struct PreviewOpts {

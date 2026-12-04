@@ -593,19 +593,30 @@ fn draw_fallback_text_blocks(pixmap: &mut Pixmap, run: &TextRun<'_>) {
         TextAlign::Center => run.x + (run.max_width - w).max(0.0) * 0.5,
         TextAlign::Right => run.x + (run.max_width - w).max(0.0),
     };
-    draw_rounded_rect(
-        pixmap,
-        UiRect::new(rx, run.y + run.size * 0.2, w, (run.size * 0.55).max(4.0)),
-        3.0,
-        false,
-        Some(Rgba::new(
-            run.color.r,
-            run.color.g,
-            run.color.b,
-            run.color.a / 2,
-        )),
-        None,
-    );
+    let max_h = (run.size * 0.65).max(4.0);
+    let color = Rgba::new(run.color.r, run.color.g, run.color.b, run.color.a / 2);
+    let count = run.text.chars().count().clamp(1, 24);
+    let step = w / (count as f32);
+    let seg_w = (step * 0.72).max(2.0);
+
+    for (idx, ch) in run.text.chars().take(count).enumerate() {
+        let code = u32::from(ch);
+        let h_frac = 0.45 + ((code % 5) as f32) * 0.12;
+        let seg_h = (max_h * h_frac).max(2.5);
+        let y_off = if (code & 1) == 0 {
+            0.12 * run.size
+        } else {
+            0.22 * run.size
+        };
+        draw_rounded_rect(
+            pixmap,
+            UiRect::new(rx + (idx as f32) * step, run.y + y_off, seg_w, seg_h),
+            1.5,
+            false,
+            Some(color),
+            None,
+        );
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -810,6 +821,25 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 sw,
             );
         }
+        IconKind::VolumeMuted => {
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(r.x + s * 0.15, cy - s * 0.18, s * 0.26, s * 0.36),
+                2.0,
+                false,
+                Some(color),
+                None,
+            );
+            draw_line(
+                pixmap,
+                r.x + s * 0.16,
+                r.y + s * 0.16,
+                r.x + s * 0.84,
+                r.y + s * 0.84,
+                color,
+                sw,
+            );
+        }
         IconKind::Battery => {
             draw_rounded_rect(
                 pixmap,
@@ -882,6 +912,26 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                     None,
                 );
             }
+        }
+        IconKind::Pause => {
+            let bar_w = (s * 0.16).max(2.0);
+            let bar_h = s * 0.52;
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx - s * 0.22, cy - bar_h * 0.5, bar_w, bar_h),
+                1.5,
+                false,
+                Some(color),
+                None,
+            );
+            draw_rounded_rect(
+                pixmap,
+                UiRect::new(cx + s * 0.06, cy - bar_h * 0.5, bar_w, bar_h),
+                1.5,
+                false,
+                Some(color),
+                None,
+            );
         }
         IconKind::Prev => {
             draw_line(
@@ -969,7 +1019,7 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 sw,
             );
         }
-        IconKind::Code | IconKind::Browser | IconKind::TraySync => {
+        IconKind::Code | IconKind::TraySync => {
             draw_line(
                 pixmap,
                 cx - s * 0.14,
@@ -1006,6 +1056,12 @@ fn draw_icon(pixmap: &mut Pixmap, kind: IconKind, r: UiRect, color: Rgba) {
                 color,
                 sw,
             );
+        }
+        IconKind::Browser => {
+            let rad = s * 0.36;
+            draw_circle(pixmap, cx, cy, rad, None, Some((color, sw)));
+            draw_line(pixmap, cx - rad, cy, cx + rad, cy, color, sw);
+            draw_line(pixmap, cx, cy - rad, cx, cy + rad, color, sw);
         }
         IconKind::Music => {
             draw_circle(
