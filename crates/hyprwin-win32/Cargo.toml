@@ -9,5 +9,14 @@ description = "OS abstraction boundary, CloakLedger, Win32 pathology MockBackend
 [dependencies]
 hyprwin-core = { path = "../hyprwin-core" }
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Devices_Display",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_UI_Accessibility",
+] }
+mimalloc = { workspace = true }
+
 [lints]
 workspace = true

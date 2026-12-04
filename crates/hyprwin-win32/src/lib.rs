@@ -1,9 +1,13 @@
 //! Platform abstraction layer isolating all OS/Win32 FFI behind [`PlatformBackend`].
 
+pub mod shared_ledger;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 
 use hyprwin_core::{ConnectedMonitor, Insets, MonitorId, PhysicalRect, WindowId};
+
+pub use shared_ledger::{LedgerFullError, LedgerSlot, MAX_LEDGER_SLOTS, SharedCloakLedgerBuffer};
 
 /// Snapshot of a native OS top-level window discovered during enumeration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,73 +303,7 @@ impl PlatformBackend for MockBackend {
 }
 
 #[cfg(target_os = "windows")]
-pub mod windows_backend {
-    //! Native Windows Win32/DWM/Shell backend.
-    //!
-    //! All raw `HANDLE`/`HWND`/`HHOOK`/`HWINEVENTHOOK` resources introduced here
-    //! must be wrapped in RAII `Drop` guards with explicit `// SAFETY:` invariants.
-
-    use super::{
-        ConnectedMonitor, MonitorId, PhysicalRect, PlatformBackend, PlatformError, PlatformEvent,
-        WindowId,
-    };
-
-    /// Windows Win32/DWM backend stub ready for Milestone 1 implementation.
-    #[derive(Debug, Default)]
-    pub struct WindowsBackend;
-
-    impl PlatformBackend for WindowsBackend {
-        fn enumerate_monitors(&self) -> Result<Vec<ConnectedMonitor>, PlatformError> {
-            Err(PlatformError::UnsupportedOnHost(
-                "WindowsBackend::enumerate_monitors not yet wired",
-            ))
-        }
-
-        fn poll_events(&mut self, _out: &mut Vec<PlatformEvent>) -> Result<(), PlatformError> {
-            Err(PlatformError::UnsupportedOnHost(
-                "WindowsBackend::poll_events not yet wired",
-            ))
-        }
-
-        fn apply_window_rects(
-            &mut self,
-            _placements: &[(WindowId, PhysicalRect)],
-        ) -> Result<(), PlatformError> {
-            Err(PlatformError::UnsupportedOnHost(
-                "WindowsBackend::apply_window_rects not yet wired",
-            ))
-        }
-
-        fn set_window_cloaked(
-            &mut self,
-            _id: WindowId,
-            _pid: u32,
-            _cloaked: bool,
-        ) -> Result<(), PlatformError> {
-            Err(PlatformError::UnsupportedOnHost(
-                "WindowsBackend::set_window_cloaked not yet wired",
-            ))
-        }
-
-        fn uncloak_all(&mut self) -> Result<usize, PlatformError> {
-            Ok(0)
-        }
-
-        fn set_work_area(
-            &mut self,
-            _monitor: MonitorId,
-            _area: PhysicalRect,
-        ) -> Result<(), PlatformError> {
-            Err(PlatformError::UnsupportedOnHost(
-                "WindowsBackend::set_work_area not yet wired",
-            ))
-        }
-
-        fn is_explorer_shell_replaced(&self) -> bool {
-            false
-        }
-    }
-}
+pub mod windows_backend;
 
 #[cfg(test)]
 mod tests {
